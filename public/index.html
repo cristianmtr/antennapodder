@@ -31,6 +31,11 @@
         <span>Library</span>
       </button>
 
+      <button class="btn btn-secondary" id="btn-nav-queue" title="Queue">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line><line x1="8" y1="18" x2="21" y2="18"></line><line x1="3" y1="6" x2="3.01" y2="6"></line><line x1="3" y1="12" x2="3.01" y2="12"></line><line x1="3" y1="18" x2="3.01" y2="18"></line></svg>
+        <span>Queue</span>
+      </button>
+
       <button class="btn btn-primary" id="btn-open-add" title="Add Podcast">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
         <span>Add Feed</span>
@@ -113,6 +118,8 @@
         </div>
       </div>
 
+      <div id="library-tag-filter" class="tag-filter-bar" style="display: none;"></div>
+
       <div id="library-grid" class="podcast-grid">
         <!-- Podcast cards injected here -->
       </div>
@@ -141,6 +148,15 @@
           <h2 id="detail-title" class="podcast-detail-title">Podcast Title</h2>
           <div id="detail-author" class="podcast-detail-author">Author Name</div>
           <div id="detail-desc" class="podcast-detail-desc">Description text...</div>
+          <div id="detail-tags" class="detail-tags"></div>
+          <div id="detail-tags-editor" class="detail-tags-editor" style="display: none;">
+            <input type="text" id="detail-tags-input" class="form-input" placeholder="Tags, separated by commas">
+            <div id="detail-tags-suggestions" class="detail-tags-suggestions"></div>
+            <div class="detail-tags-editor-actions">
+              <button class="btn btn-primary btn-sm" id="btn-detail-tags-save">Save Tags</button>
+              <button class="btn btn-secondary btn-sm" id="btn-detail-tags-cancel">Cancel</button>
+            </div>
+          </div>
           <div class="podcast-detail-actions">
             <button class="btn btn-secondary" id="btn-podcast-favorite" title="Toggle Favorite">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" id="icon-podcast-fav"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
@@ -157,6 +173,10 @@
             <button class="btn btn-secondary" id="btn-podcast-archive" title="Archive this podcast">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" id="icon-podcast-archive"><polyline points="21 8 21 21 3 21 3 8"></polyline><rect x="1" y="3" width="22" height="5"></rect><line x1="10" y1="12" x2="14" y2="12"></line></svg>
               <span id="text-podcast-archive">Archive</span>
+            </button>
+            <button class="btn btn-secondary" id="btn-podcast-tags" title="Edit the tags of this podcast">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"></path><line x1="7" y1="7" x2="7.01" y2="7"></line></svg>
+              <span>Tags</span>
             </button>
             <button class="btn btn-danger" id="btn-podcast-unsubscribe">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
@@ -202,6 +222,26 @@
 
       <div id="episodes-list">
         <!-- Episodes injected here -->
+      </div>
+    </section>
+
+    <!-- View: Queue -->
+    <section id="view-queue" class="view-panel">
+      <div class="view-header">
+        <div>
+          <h1 class="view-title">Queue</h1>
+          <div id="queue-subtitle" class="queue-subtitle"></div>
+        </div>
+        <button class="btn btn-primary" id="btn-queue-play" title="Play the first episode of the queue">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+          <span>Play Queue</span>
+        </button>
+      </div>
+      <div id="queue-tag-filter" class="tag-filter-bar" style="display: none;"></div>
+      <div id="queue-list" class="episodes-list"></div>
+      <div id="queue-empty" class="empty-state" style="display: none;">
+        <h3 id="queue-empty-title">Your queue is empty</h3>
+        <p id="queue-empty-desc">Add episodes from a podcast page, or from AntennaPod on your phone.</p>
       </div>
     </section>
 

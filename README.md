@@ -190,3 +190,12 @@ npm test
 - [`src/web-api.js`](file:///home/scott/git/antennapodder/src/web-api.js): Web client REST API for authentication, library, playback states, search, and settings.
 - [`public/`](file:///home/scott/git/antennapodder/public): Web interface assets (HTML, Catppuccin CSS theme, dual audio/video player).
 - [`test/`](file:///home/scott/git/antennapodder/test): Automated test suites for database, gPodder sync, feed parsing, and end-to-end sync.
+
+## Queue and tag sync (fork addition)
+
+The gPodder protocol has no queue and no tags. This fork adds two routes for AntennaPod clients that know this server (the `cristianmtr/AntennaPod` fork):
+
+- `GET`/`PUT /api/antennapodder/queue.json`: the whole queue as `{ timestamp, items: [{ podcast, episode, guid }] }`. A `PUT` sends `base_timestamp` (the server timestamp the client last saw) and `changed_at` (when the queue changed on the phone). The server applies it when `base_timestamp` matches or `changed_at` is newer than the server queue (last edit wins). Otherwise it answers `applied: false` with the server queue.
+- `GET`/`PUT /api/antennapodder/tags.json`: tags per feed URL as `{ timestamp, tags: { "<feed url>": ["News"] } }`. A `PUT` is applied only when `base_timestamp` matches.
+
+Both routes accept the same authentication as the gPodder and Nextcloud routes. The web app has a Queue view, tag filters on the library and the queue, and a tag editor on the podcast page.

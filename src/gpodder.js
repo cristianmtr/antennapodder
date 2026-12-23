@@ -16,6 +16,7 @@ import {
   upsertEpisode
 } from './db.js';
 import { fetchAndParseFeed } from './feed-parser.js';
+import { handleCompanionRoutes } from './companion-sync.js';
 
 // In-memory store for Nextcloud Login Flow v2
 const nextcloudFlows = new Map();
@@ -501,6 +502,27 @@ export async function handleGpodderRoutes(db, req, res, pathname, query, body) {
       res.end(JSON.stringify(result));
       return true;
     }
+  }
+
+  // ----------------------------------------------------
+  // Queue and tag sync for AntennaPod clients: /api/antennapodder/*
+  // ----------------------------------------------------
+  if (pathname.startsWith('/api/antennapodder/')) {
+    const authUser = authenticateGpodderRequest(db, req);
+    if (!authUser) {
+      res.writeHead(401, {
+        'Content-Type': 'text/plain',
+        'WWW-Authenticate': 'Basic realm="AntennaPodder"'
+      });
+      res.end('Unauthorized');
+      return true;
+    }
+    if (handleCompanionRoutes(db, authUser, req, res, pathname, body)) {
+      return true;
+    }
+    res.writeHead(404, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: 'Not Found' }));
+    return true;
   }
 
   // ----------------------------------------------------

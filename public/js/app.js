@@ -30,7 +30,16 @@
     librarySearchQuery: '',
     syncInterval: null,
     multiSelectMode: false,
-    selectedEpisodeIds: new Set()
+    selectedEpisodeIds: new Set(),
+    queue: [],
+    queueIds: new Set(),
+    queueMissing: 0,
+    tagMap: {},
+    tagFilters: {
+      library: new Set(JSON.parse(localStorage.getItem('antennapodder_tag_filter_library') || '[]')),
+      queue: new Set(JSON.parse(localStorage.getItem('antennapodder_tag_filter_queue') || '[]'))
+    },
+    playContext: null
   };
 
   // DOM Elements
@@ -39,6 +48,23 @@
     viewLibrary: document.getElementById('view-library'),
     viewPodcast: document.getElementById('view-podcast'),
     viewSettings: document.getElementById('view-settings'),
+    viewQueue: document.getElementById('view-queue'),
+    btnNavQueue: document.getElementById('btn-nav-queue'),
+    btnQueuePlay: document.getElementById('btn-queue-play'),
+    queueSubtitle: document.getElementById('queue-subtitle'),
+    queueTagFilter: document.getElementById('queue-tag-filter'),
+    queueList: document.getElementById('queue-list'),
+    queueEmpty: document.getElementById('queue-empty'),
+    queueEmptyTitle: document.getElementById('queue-empty-title'),
+    queueEmptyDesc: document.getElementById('queue-empty-desc'),
+    libraryTagFilter: document.getElementById('library-tag-filter'),
+    detailTags: document.getElementById('detail-tags'),
+    detailTagsEditor: document.getElementById('detail-tags-editor'),
+    detailTagsInput: document.getElementById('detail-tags-input'),
+    detailTagsSuggestions: document.getElementById('detail-tags-suggestions'),
+    btnPodcastTags: document.getElementById('btn-podcast-tags'),
+    btnDetailTagsSave: document.getElementById('btn-detail-tags-save'),
+    btnDetailTagsCancel: document.getElementById('btn-detail-tags-cancel'),
 
     // Nav
     brand: document.getElementById('nav-brand'),
@@ -414,6 +440,7 @@
     if (updateHash) {
       let targetHash = '#/library';
       if (viewName === 'settings') targetHash = '#/settings';
+      else if (viewName === 'queue') targetHash = '#/queue';
       else if (viewName === 'podcast' && state.currentPodcast) targetHash = `#/podcast/${state.currentPodcast.id}`;
 
       if (window.location.hash === targetHash) {
@@ -427,6 +454,7 @@
     el.viewLibrary.classList.remove('active');
     el.viewPodcast.classList.remove('active');
     el.viewSettings.classList.remove('active');
+    el.viewQueue.classList.remove('active');
 
     if (viewName !== 'podcast' && state.multiSelectMode) {
       setMultiSelectMode(false);
@@ -440,6 +468,9 @@
     } else if (viewName === 'settings') {
       el.viewSettings.classList.add('active');
       loadSettings();
+    } else if (viewName === 'queue') {
+      el.viewQueue.classList.add('active');
+      loadQueue();
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
@@ -454,6 +485,10 @@
     }
     if (hash === '#/settings') {
       switchView('settings', false);
+      return;
+    }
+    if (hash === '#/queue') {
+      switchView('queue', false);
       return;
     }
     switchView('library', false);
@@ -516,7 +551,12 @@
       }
       const data = await res.json();
       state.subscriptions = data.subscriptions || [];
+      state.tagMap = {};
+      state.subscriptions.forEach(p => {
+        if (p.tags && p.tags.length) state.tagMap[p.podcast_url] = p.tags;
+      });
       renderLibrary();
+      loadQueue(false);
 
       if (inProgRes && inProgRes.ok) {
         const inProgData = await inProgRes.json();
@@ -698,6 +738,12 @@
       list = list.filter(p => !p.is_archived);
     }
 
+    renderTagFilterBar('library', el.libraryTagFilter, getAllTags(), renderLibrary);
+    const libraryTags = state.tagFilters.library;
+    if (libraryTags.size > 0) {
+      list = list.filter(p => (p.tags || []).some(t => libraryTags.has(t)));
+    }
+
     // Sort list
     const isAsc = state.podcastSortOrder === 'asc';
     if (state.podcastSort === 'alpha') {
@@ -731,6 +777,11 @@
         if (el.libraryEmptyTitle) el.libraryEmptyTitle.textContent = 'No podcast subscriptions yet';
         if (el.libraryEmptyDesc) el.libraryEmptyDesc.textContent = 'Add a podcast feed URL or sync with AntennaPod to start listening.';
         if (el.btnEmptyAdd) el.btnEmptyAdd.style.display = 'inline-block';
+        if (el.btnEmptyClearSearch) el.btnEmptyClearSearch.style.display = 'none';
+      } else if (state.tagFilters.library.size > 0) {
+        if (el.libraryEmptyTitle) el.libraryEmptyTitle.textContent = 'No podcasts with the selected tags';
+        if (el.libraryEmptyDesc) el.libraryEmptyDesc.textContent = 'Select other tags, or click All tags to show every podcast.';
+        if (el.btnEmptyAdd) el.btnEmptyAdd.style.display = 'none';
         if (el.btnEmptyClearSearch) el.btnEmptyClearSearch.style.display = 'none';
       } else if (state.librarySearchQuery) {
         if (el.libraryEmptyTitle) el.libraryEmptyTitle.textContent = `No podcasts found matching "${state.librarySearchQuery}"`;
@@ -785,6 +836,7 @@
           <div class="podcast-card-title">${escapeHtml(pod.title)}</div>
           <div class="podcast-card-author">${escapeHtml(pod.author || '')}</div>
           ${metaParts ? `<div class="podcast-card-meta" style="font-size: 0.75rem; color: var(--theme-muted); margin-top: 0.25rem;">${metaParts}</div>` : ''}
+          ${(pod.tags || []).length ? `<div class="podcast-card-tags">${pod.tags.map(t => `<span class="tag-pill">${escapeHtml(t)}</span>`).join('')}</div>` : ''}
         </div>
       `;
 
@@ -903,6 +955,9 @@
       el.detailTitle.textContent = decodeHtml(data.podcast.title);
       el.detailAuthor.textContent = decodeHtml(data.podcast.author || 'Unknown author');
       el.detailDesc.innerHTML = formatShowNotes(data.podcast.description);
+      closeTagEditor();
+      loadTagMap().then(renderDetailTags);
+      loadQueue(false);
       el.episodeSearchInput.value = '';
       state.filter = 'all';
       state.searchQuery = '';
@@ -1044,6 +1099,7 @@
             ${isVideoEp ? '<span class="episode-type-badge">Video</span>' : ''}
             ${ep.is_favorite ? '<span style="color: var(--ctp-yellow); font-weight: 600;">★ Favorite</span> &bull;' : ''}
             ${ep.is_played ? '<span style="color: var(--ctp-green); font-weight: 600;">✓ Played</span>' : ''}
+            ${state.queueIds.has(ep.id) ? '<span class="episode-queue-badge">In queue</span>' : ''}
           </div>
           <div class="episode-title">${escapeHtml(ep.title)}</div>
           <div class="episode-desc-snippet">${cleanSnippet(ep.description)}</div>
@@ -1166,6 +1222,20 @@
     }
     const menu = document.createElement('div');
     menu.className = 'episode-overflow-menu';
+    const queueActions = state.queueIds.has(ep.id)
+      ? [['Remove from queue', () => queueAction('remove', ep.id)]]
+      : [['Add to queue', () => queueAction('add', ep.id)], ['Play next (top of queue)', () => queueAction('add', ep.id, { where: 'front' })]];
+    queueActions.forEach(([label, action]) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = label;
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        closeEpisodeOverflowMenu();
+        action();
+      });
+      menu.appendChild(btn);
+    });
     ['above', 'below'].forEach(direction => {
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -1488,6 +1558,7 @@
   // Play Episode
   function playEpisode(episode, podcast, options = {}) {
     const fromBeginning = Boolean(options.fromBeginning);
+    state.playContext = options.context || null;
     state.activeEpisode = episode;
     state.activePodcast = podcast;
 
@@ -1812,6 +1883,11 @@
 
   // Next and Previous tracks
   function playPreviousTrack() {
+    if (state.playContext === 'queue') {
+      const idx = state.queue.findIndex(e => e.id === state.activeEpisode?.id);
+      if (idx > 0) playQueueEpisode(state.queue[idx - 1]);
+      return;
+    }
     if (!state.currentEpisodes || state.currentEpisodes.length === 0) return;
     const idx = state.currentEpisodes.findIndex(e => e.id === state.activeEpisode?.id);
     if (idx > 0) {
@@ -1820,6 +1896,11 @@
   }
 
   function playNextTrack() {
+    if (state.playContext === 'queue') {
+      const idx = state.queue.findIndex(e => e.id === state.activeEpisode?.id);
+      if (idx >= 0 && idx < state.queue.length - 1) playQueueEpisode(state.queue[idx + 1]);
+      return;
+    }
     if (!state.currentEpisodes || state.currentEpisodes.length === 0) return;
     const idx = state.currentEpisodes.findIndex(e => e.id === state.activeEpisode?.id);
     if (idx >= 0 && idx < state.currentEpisodes.length - 1) {
@@ -2076,6 +2157,17 @@
             body: JSON.stringify({ position: total, total, is_played: 1, action: 'play' })
           });
         } catch (e) {}
+      }
+
+      if (state.playContext === 'queue' && finishedEp) {
+        await loadQueue(false);
+        const next = state.queue.find(e => e.id !== finishedEp.id && !e.is_played);
+        if (next) {
+          playQueueEpisode(next);
+          if (state.currentPodcast) renderEpisodesList();
+          await loadInProgressEpisodes();
+          return;
+        }
       }
 
       dismissPlayer();
@@ -2836,6 +2928,22 @@
   el.brand.addEventListener('click', () => switchView('library'));
   el.btnNavLibrary.addEventListener('click', () => switchView('library'));
   el.btnNavSettings.addEventListener('click', () => switchView('settings'));
+  el.btnNavQueue.addEventListener('click', () => switchView('queue'));
+  el.btnQueuePlay.addEventListener('click', () => {
+    const visible = getVisibleQueue();
+    if (visible.length > 0) playQueueEpisode(visible[0]);
+  });
+  el.btnPodcastTags.addEventListener('click', openTagEditor);
+  el.btnDetailTagsCancel.addEventListener('click', closeTagEditor);
+  el.btnDetailTagsSave.addEventListener('click', saveDetailTags);
+  el.detailTagsInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      saveDetailTags();
+    } else if (e.key === 'Escape') {
+      closeTagEditor();
+    }
+  });
   el.btnPodcastBack.addEventListener('click', () => switchView('library'));
   el.btnThemeToggle.addEventListener('click', toggleTheme);
 
@@ -3133,6 +3241,288 @@
     const text = doc.body.textContent || '';
     const collapsed = text.replace(/\s+/g, ' ').trim();
     return escapeHtml(collapsed.slice(0, 150) + (collapsed.length > 150 ? '...' : ''));
+  }
+
+  // ----------------------------------------------------
+  // Tags: filter bars (any selected tag matches) and the podcast tag editor
+  // ----------------------------------------------------
+  function getAllTags() {
+    const all = new Set();
+    Object.values(state.tagMap).forEach(tags => tags.forEach(t => all.add(t)));
+    return [...all].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+  }
+
+  function saveTagFilter(screen) {
+    localStorage.setItem(`antennapodder_tag_filter_${screen}`, JSON.stringify([...state.tagFilters[screen]]));
+  }
+
+  function renderTagFilterBar(screen, container, allTags, onChange) {
+    if (!container) return;
+    const selected = state.tagFilters[screen];
+    for (const tag of [...selected]) {
+      if (!allTags.includes(tag)) selected.delete(tag);
+    }
+    container.innerHTML = '';
+    if (allTags.length === 0) {
+      container.style.display = 'none';
+      return;
+    }
+    container.style.display = 'flex';
+
+    const makeChip = (label, active, onClick) => {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = `filter-btn tag-chip ${active ? 'active' : ''}`;
+      chip.textContent = label;
+      chip.addEventListener('click', onClick);
+      container.appendChild(chip);
+    };
+
+    makeChip('All tags', selected.size === 0, () => {
+      selected.clear();
+      saveTagFilter(screen);
+      onChange();
+    });
+    allTags.forEach(tag => {
+      makeChip(tag, selected.has(tag), () => {
+        if (selected.has(tag)) selected.delete(tag); else selected.add(tag);
+        saveTagFilter(screen);
+        onChange();
+      });
+    });
+  }
+
+  async function loadTagMap() {
+    try {
+      const res = await fetch('/api/tags');
+      if (res.ok) {
+        const data = await res.json();
+        state.tagMap = data.tags || {};
+      }
+    } catch (e) {
+      // keep the last known tags
+    }
+  }
+
+  function getCurrentPodcastTags() {
+    if (!state.currentPodcast) return [];
+    return state.tagMap[state.currentPodcast.url] || [];
+  }
+
+  function renderDetailTags() {
+    if (!el.detailTags) return;
+    const tags = getCurrentPodcastTags();
+    el.detailTags.innerHTML = tags.map(t => `<span class="tag-pill">${escapeHtml(t)}</span>`).join('');
+    el.detailTags.style.display = tags.length ? 'flex' : 'none';
+  }
+
+  function parseTagInput(text) {
+    const seen = new Set();
+    return text.split(',').map(t => t.trim()).filter(t => {
+      if (!t || seen.has(t.toLowerCase())) return false;
+      seen.add(t.toLowerCase());
+      return true;
+    });
+  }
+
+  function renderTagSuggestions() {
+    const current = new Set(parseTagInput(el.detailTagsInput.value).map(t => t.toLowerCase()));
+    const suggestions = getAllTags().filter(t => !current.has(t.toLowerCase()));
+    el.detailTagsSuggestions.innerHTML = '';
+    suggestions.forEach(tag => {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'tag-pill tag-pill-suggestion';
+      chip.textContent = `+ ${tag}`;
+      chip.addEventListener('click', () => {
+        const tags = parseTagInput(el.detailTagsInput.value);
+        tags.push(tag);
+        el.detailTagsInput.value = tags.join(', ');
+        renderTagSuggestions();
+        el.detailTagsInput.focus();
+      });
+      el.detailTagsSuggestions.appendChild(chip);
+    });
+  }
+
+  function openTagEditor() {
+    el.detailTagsInput.value = getCurrentPodcastTags().join(', ');
+    el.detailTagsEditor.style.display = 'flex';
+    renderTagSuggestions();
+    el.detailTagsInput.focus();
+  }
+
+  function closeTagEditor() {
+    if (el.detailTagsEditor) el.detailTagsEditor.style.display = 'none';
+  }
+
+  el.detailTagsInput.addEventListener('input', renderTagSuggestions);
+
+  async function saveDetailTags() {
+    if (!state.currentPodcast) return;
+    const tags = parseTagInput(el.detailTagsInput.value);
+    try {
+      const res = await fetch(`/api/podcasts/${state.currentPodcast.id}/tags`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tags })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || res.statusText);
+      if (data.tags.length) {
+        state.tagMap[state.currentPodcast.url] = data.tags;
+      } else {
+        delete state.tagMap[state.currentPodcast.url];
+      }
+      const sub = state.subscriptions.find(p => p.id === state.currentPodcast.id);
+      if (sub) sub.tags = data.tags;
+      closeTagEditor();
+      renderDetailTags();
+      showToast('Tags saved. AntennaPod gets them on its next sync.');
+    } catch (e) {
+      showToast('Failed to save tags: ' + e.message, true);
+    }
+  }
+
+  // ----------------------------------------------------
+  // Queue (synced with AntennaPod, last edit wins)
+  // ----------------------------------------------------
+  function queuePodcastOf(ep) {
+    return { id: ep.podcast_id, title: ep.podcast_title, image_url: ep.podcast_image_url, url: ep.podcast_url };
+  }
+
+  function playQueueEpisode(ep) {
+    playEpisode(ep, queuePodcastOf(ep), { context: 'queue' });
+    if (el.viewQueue.classList.contains('active')) renderQueue();
+  }
+
+  function getVisibleQueue() {
+    const selected = state.tagFilters.queue;
+    if (selected.size === 0) return state.queue;
+    return state.queue.filter(ep => (ep.podcast_tags || []).some(t => selected.has(t)));
+  }
+
+  async function loadQueue(render = true) {
+    try {
+      const res = await fetch('/api/queue');
+      if (res.status === 401) {
+        if (render) el.modalLogin.classList.add('active');
+        return;
+      }
+      const data = await res.json();
+      state.queue = data.episodes || [];
+      state.queueMissing = data.missing || 0;
+      state.queueIds = new Set(state.queue.map(e => e.id));
+      state.queue.forEach(ep => {
+        if (ep.podcast_tags && ep.podcast_tags.length) state.tagMap[ep.podcast_url] = ep.podcast_tags;
+      });
+      if (render || el.viewQueue.classList.contains('active')) renderQueue();
+    } catch (e) {
+      if (render) showToast('Failed to load queue: ' + e.message, true);
+    }
+  }
+
+  async function queueAction(action, episodeId, extra = {}) {
+    try {
+      const res = await fetch(`/api/queue/${action}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ episodeId, ...extra })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || res.statusText);
+      await loadQueue(false);
+      if (state.currentPodcast && el.viewPodcast.classList.contains('active')) renderEpisodesList();
+      if (action === 'add') showToast(extra.where === 'front' ? 'Added to the top of the queue' : 'Added to the queue');
+      if (action === 'remove') showToast('Removed from the queue');
+    } catch (e) {
+      showToast('Queue update failed: ' + e.message, true);
+    }
+  }
+
+  function renderQueue() {
+    const queueTags = new Set();
+    state.queue.forEach(ep => (ep.podcast_tags || []).forEach(t => queueTags.add(t)));
+    renderTagFilterBar('queue', el.queueTagFilter, [...queueTags].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' })), renderQueue);
+
+    const visible = getVisibleQueue();
+    const parts = [`${state.queue.length} ${state.queue.length === 1 ? 'episode' : 'episodes'}`];
+    if (visible.length !== state.queue.length) parts.push(`${visible.length} shown`);
+    if (state.queueMissing > 0) parts.push(`${state.queueMissing} not yet loaded from their feeds`);
+    el.queueSubtitle.textContent = parts.join(' • ');
+    el.btnQueuePlay.style.display = visible.length ? 'inline-flex' : 'none';
+
+    el.queueList.innerHTML = '';
+    if (visible.length === 0) {
+      el.queueEmpty.style.display = 'block';
+      if (state.queue.length > 0) {
+        el.queueEmptyTitle.textContent = 'No queued episodes with the selected tags';
+        el.queueEmptyDesc.textContent = 'Select other tags, or click All tags to show the whole queue.';
+      } else {
+        el.queueEmptyTitle.textContent = 'Your queue is empty';
+        el.queueEmptyDesc.textContent = 'Add episodes from a podcast page, or from AntennaPod on your phone.';
+      }
+      return;
+    }
+    el.queueEmpty.style.display = 'none';
+
+    visible.forEach(ep => {
+      const index = state.queue.indexOf(ep);
+      const isCurrentActive = state.activeEpisode && state.activeEpisode.id === ep.id;
+      const item = document.createElement('div');
+      item.className = `episode-item queue-item ${isCurrentActive ? 'queue-item-active' : ''}`;
+      let progressPercent = 0;
+      if (ep.total_duration > 0 && ep.position > 0) {
+        progressPercent = Math.min(100, Math.round((ep.position / ep.total_duration) * 100));
+      }
+      const playIcon = isCurrentActive && state.isPlaying
+        ? '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"></rect><rect x="14" y="4" width="4" height="16"></rect></svg>'
+        : '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>';
+      item.innerHTML = `
+        <button class="episode-play-btn" title="${isCurrentActive && state.isPlaying ? 'Pause' : 'Play'}">${playIcon}</button>
+        ${(ep.image_url || ep.podcast_image_url) ? `<img class="queue-item-art" src="${escapeHtml(ep.image_url || ep.podcast_image_url)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">` : '<div class="queue-item-art"></div>'}
+        <div class="episode-content">
+          <div class="episode-meta">
+            <a href="#/podcast/${ep.podcast_id}" class="queue-item-podcast">${escapeHtml(ep.podcast_title)}</a>
+            <span>&bull;</span>
+            <span>${formatDate(ep.pub_date)}</span>
+            <span>&bull;</span>
+            <span>${formatTime(ep.duration || ep.total_duration)}</span>
+          </div>
+          <div class="episode-title">${escapeHtml(ep.title)}</div>
+          ${(ep.podcast_tags || []).length ? `<div class="podcast-card-tags">${ep.podcast_tags.map(t => `<span class="tag-pill">${escapeHtml(t)}</span>`).join('')}</div>` : ''}
+          ${progressPercent > 0 ? `<div class="episode-progress-bar"><div class="episode-progress-fill" style="width: ${progressPercent}%;"></div></div>` : ''}
+        </div>
+        <div class="episode-actions">
+          <button class="btn-icon btn-queue-top" title="Move to top" ${index === 0 ? 'disabled' : ''}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 11 12 6 7 11"></polyline><polyline points="17 18 12 13 7 18"></polyline></svg>
+          </button>
+          <button class="btn-icon btn-queue-up" title="Move up" ${index === 0 ? 'disabled' : ''}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 15 12 9 6 15"></polyline></svg>
+          </button>
+          <button class="btn-icon btn-queue-down" title="Move down" ${index === state.queue.length - 1 ? 'disabled' : ''}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+          </button>
+          <button class="btn-icon btn-queue-remove" title="Remove from queue">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+          </button>
+        </div>
+      `;
+      item.querySelector('.episode-play-btn').addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (isCurrentActive) {
+          togglePlayPause();
+          renderQueue();
+        } else {
+          playQueueEpisode(ep);
+        }
+      });
+      item.querySelector('.btn-queue-top').addEventListener('click', () => queueAction('move', ep.id, { toIndex: 0 }));
+      item.querySelector('.btn-queue-up').addEventListener('click', () => queueAction('move', ep.id, { toIndex: index - 1 }));
+      item.querySelector('.btn-queue-down').addEventListener('click', () => queueAction('move', ep.id, { toIndex: index + 1 }));
+      item.querySelector('.btn-queue-remove').addEventListener('click', () => queueAction('remove', ep.id));
+      el.queueList.appendChild(item);
+    });
   }
 
   // Initialization

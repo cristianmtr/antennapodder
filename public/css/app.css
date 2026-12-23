@@ -2055,3 +2055,112 @@ video:-webkit-full-screen {
   color: var(--theme-muted);
 }
 
+
+/* Tag filters, tag pills and the queue view */
+.tag-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-bottom: 1.25rem;
+}
+
+.tag-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  background-color: rgba(var(--theme-accent-rgb, 203, 166, 247), 0.15);
+  color: var(--theme-accent);
+  font-size: 0.7rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.tag-pill-suggestion {
+  border: 1px dashed var(--theme-border);
+  background: transparent;
+  color: var(--theme-muted);
+  cursor: pointer;
+}
+
+.tag-pill-suggestion:hover {
+  color: var(--theme-accent);
+  border-color: var(--theme-accent);
+}
+
+.podcast-card-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin-top: 0.35rem;
+}
+
+.detail-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 0.5rem 0 0.75rem;
+}
+
+.detail-tags-editor {
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0.5rem 0 0.75rem;
+  max-width: 520px;
+}
+
+.detail-tags-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.detail-tags-editor-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.episode-queue-badge {
+  color: var(--theme-accent);
+  font-weight: 600;
+}
+
+.queue-subtitle {
+  color: var(--theme-muted);
+  font-size: 0.85rem;
+  margin-top: 0.25rem;
+}
+
+.queue-item {
+  align-items: center;
+}
+
+.queue-item-active {
+  border-color: var(--theme-accent);
+}
+
+.queue-item-art {
+  width: 56px;
+  height: 56px;
+  border-radius: 8px;
+  object-fit: cover;
+  flex-shrink: 0;
+  background-color: var(--ctp-surface0);
+}
+
+.queue-item-podcast {
+  color: var(--theme-accent);
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.queue-item .btn-icon:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+@media (max-width: 640px) {
+  .queue-item-art {
+    display: none;
+  }
+}

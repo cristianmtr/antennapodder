@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { decodeHtmlEntities } from './feed-parser.js';
+import { initCompanionTables } from './companion-sync.js';
 
 let dbInstance = null;
 
@@ -161,6 +162,8 @@ export function getDatabase(dataDir = null) {
     CREATE INDEX IF NOT EXISTS idx_episode_states_inprogress ON episode_states(user_id, is_played, position, updated_at DESC);
     CREATE INDEX IF NOT EXISTS idx_episode_states_user_guid ON episode_states(user_id, guid);
   `);
+
+  initCompanionTables(db);
 
   // Migrations for favorites & episode metadata
   try {

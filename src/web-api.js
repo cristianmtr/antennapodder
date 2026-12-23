@@ -31,6 +31,15 @@ import {
 } from './db.js';
 import { fetchAndParseFeed, generateOpml, parseOpml } from './feed-parser.js';
 import { syncFeedInBackground } from './gpodder.js';
+import {
+  getQueueEpisodes,
+  addEpisodeToQueue,
+  removeEpisodeFromQueue,
+  moveQueueEpisode,
+  removePlayedFromQueue,
+  getTagMap,
+  setPodcastTags
+} from './companion-sync.js';
 
 export function getAuthenticatedUser(db, req) {
   const cookieHeader = req.headers['cookie'];
@@ -145,7 +154,71 @@ export async function handleWebRoutes(db, req, res, pathname, query, body) {
   // ----------------------------------------------------
   if (pathname === '/api/library' && method === 'GET') {
     const subscriptions = getUserSubscriptions(db, authUser.id);
+    const { tags } = getTagMap(db, authUser.id);
+    for (const sub of subscriptions) {
+      sub.tags = tags[sub.podcast_url] || [];
+    }
     sendJson(200, { subscriptions });
+    return true;
+  }
+
+  // ----------------------------------------------------
+  // Queue: /api/queue
+  // ----------------------------------------------------
+  if (pathname === '/api/queue' && method === 'GET') {
+    const queue = getQueueEpisodes(db, authUser.id);
+    const { tags } = getTagMap(db, authUser.id);
+    for (const ep of queue.episodes) {
+      ep.podcast_tags = tags[ep.podcast_url] || [];
+    }
+    sendJson(200, queue);
+    return true;
+  }
+
+  const queueActionMatch = pathname.match(/^\/api\/queue\/(add|remove|move)$/);
+  if (queueActionMatch && method === 'POST') {
+    const episodeId = parseInt(body?.episodeId, 10);
+    if (!Number.isInteger(episodeId)) {
+      sendError(400, 'episodeId is required');
+      return true;
+    }
+    let result = null;
+    if (queueActionMatch[1] === 'add') {
+      result = addEpisodeToQueue(db, authUser.id, episodeId, body?.where === 'front' ? 'front' : 'end');
+    } else if (queueActionMatch[1] === 'remove') {
+      result = removeEpisodeFromQueue(db, authUser.id, episodeId);
+    } else {
+      result = moveQueueEpisode(db, authUser.id, episodeId, body?.toIndex);
+    }
+    if (!result) {
+      sendError(404, 'Episode not found');
+      return true;
+    }
+    sendJson(200, { success: true, timestamp: result.timestamp });
+    return true;
+  }
+
+  // ----------------------------------------------------
+  // Tags: /api/tags and /api/podcasts/:id/tags
+  // ----------------------------------------------------
+  if (pathname === '/api/tags' && method === 'GET') {
+    sendJson(200, getTagMap(db, authUser.id));
+    return true;
+  }
+
+  const podcastTagsMatch = pathname.match(/^\/api\/podcasts\/(\d+)\/tags$/);
+  if (podcastTagsMatch && method === 'POST') {
+    const podcast = db.prepare('SELECT url FROM podcasts WHERE id = ?').get(parseInt(podcastTagsMatch[1], 10));
+    if (!podcast) {
+      sendError(404, 'Podcast not found');
+      return true;
+    }
+    if (!Array.isArray(body?.tags)) {
+      sendError(400, 'tags must be an array');
+      return true;
+    }
+    const tags = setPodcastTags(db, authUser.id, podcast.url, body.tags);
+    sendJson(200, { success: true, tags });
     return true;
   }
 
@@ -391,6 +464,9 @@ export async function handleWebRoutes(db, req, res, pathname, query, body) {
       device: 'web',
       action: action || 'play'
     });
+    if (played === 1) {
+      removePlayedFromQueue(db, authUser.id, episode.enclosure_url, episode.guid);
+    }
 
     sendJson(200, { success: true, state: result });
     return true;
@@ -403,6 +479,10 @@ export async function handleWebRoutes(db, req, res, pathname, query, body) {
     if (!result) {
       sendError(404, 'Episode not found');
       return true;
+    }
+    if (result.is_played) {
+      const ep = getEpisodeById(db, episodeId, authUser.id);
+      if (ep) removePlayedFromQueue(db, authUser.id, ep.enclosure_url, ep.guid);
     }
     sendJson(200, { success: true, state: result });
     return true;
@@ -428,6 +508,10 @@ export async function handleWebRoutes(db, req, res, pathname, query, body) {
       return true;
     }
     const result = markEpisodesPlayedBatch(db, authUser.id, episodeIds);
+    for (const id of episodeIds) {
+      const ep = getEpisodeById(db, parseInt(id, 10), authUser.id);
+      if (ep) removePlayedFromQueue(db, authUser.id, ep.enclosure_url, ep.guid);
+    }
     sendJson(200, { success: true, count: result.count });
     return true;
   }
