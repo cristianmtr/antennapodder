@@ -1,0 +1,34 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { getDatabase, getUserByUsername, upsertPodcast, upsertEpisode } from '../src/db.js';
+import { getInbox, replaceInboxFromClient, dismissInboxEpisodes, getInboxEpisodes, replaceQueue } from '../src/companion-sync.js';
+
+const FEED = 'https://feeds.example.com/show.xml';
+
+test('Inbox comes from the phone, web removals go back to the phone', async (t) => {
+  const dir = path.join(process.cwd(), 'data-test-inbox');
+  fs.rmSync(dir, { recursive: true, force: true });
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const db = getDatabase(dir);
+  const user = getUserByUsername(db, 'admin');
+  const podcastId = upsertPodcast(db, { url: FEED, title: 'Show' });
+  const ids = [1, 2, 3].map(n => upsertEpisode(db, podcastId, { guid: `g${n}`, title: `Ep ${n}`, enclosureUrl: `https://cdn.example.com/${n}.mp3`, duration: 100 }));
+  const item = n => ({ podcast: FEED, episode: `https://cdn.example.com/${n}.mp3`, guid: `g${n}` });
+
+  replaceInboxFromClient(db, user.id, [item(1), item(2), item(3)]);
+  assert.deepEqual(getInboxEpisodes(db, user.id).episodes.map(e => e.id), ids);
+
+  dismissInboxEpisodes(db, user.id, [ids[0]]);
+  replaceQueue(db, user.id, [item(2)]);
+  assert.deepEqual(getInboxEpisodes(db, user.id).episodes.map(e => e.id), [ids[2]], 'dismissed and queued episodes are hidden');
+  assert.deepEqual(getInbox(db, user.id).dismissed, [{ episode: 'https://cdn.example.com/1.mp3', guid: 'g1' }]);
+
+  const after = replaceInboxFromClient(db, user.id, [item(3)]);
+  assert.deepEqual(after.dismissed, [], 'dismissals the phone applied are cleared');
+
+  dismissInboxEpisodes(db, user.id, [ids[2]]);
+  const stillPending = replaceInboxFromClient(db, user.id, [item(3)]);
+  assert.equal(stillPending.dismissed.length, 1, 'a dismissal stays while the phone still has the episode');
+});

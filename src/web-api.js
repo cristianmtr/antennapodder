@@ -38,7 +38,9 @@ import {
   moveQueueEpisode,
   removePlayedFromQueue,
   getTagMap,
-  setPodcastTags
+  setPodcastTags,
+  getInboxEpisodes,
+  dismissInboxEpisodes
 } from './companion-sync.js';
 
 export function getAuthenticatedUser(db, req) {
@@ -195,6 +197,31 @@ export async function handleWebRoutes(db, req, res, pathname, query, body) {
       return true;
     }
     sendJson(200, { success: true, timestamp: result.timestamp });
+    return true;
+  }
+
+  // ----------------------------------------------------
+  // Inbox: /api/inbox (synced from AntennaPod)
+  // ----------------------------------------------------
+  if (pathname === '/api/inbox' && method === 'GET') {
+    const inbox = getInboxEpisodes(db, authUser.id);
+    const { tags } = getTagMap(db, authUser.id);
+    for (const ep of inbox.episodes) {
+      ep.podcast_tags = tags[ep.podcast_url] || [];
+    }
+    sendJson(200, inbox);
+    return true;
+  }
+
+  if (pathname === '/api/inbox/remove' && method === 'POST') {
+    const ids = Array.isArray(body?.episodeIds) ? body.episodeIds : [body?.episodeId];
+    const valid = ids.map(id => parseInt(id, 10)).filter(Number.isInteger);
+    if (valid.length === 0) {
+      sendError(400, 'episodeId or episodeIds is required');
+      return true;
+    }
+    const count = dismissInboxEpisodes(db, authUser.id, valid);
+    sendJson(200, { success: true, count });
     return true;
   }
 

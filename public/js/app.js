@@ -37,8 +37,11 @@
     tagMap: {},
     tagFilters: {
       library: new Set(JSON.parse(localStorage.getItem('antennapodder_tag_filter_library') || '[]')),
-      queue: new Set(JSON.parse(localStorage.getItem('antennapodder_tag_filter_queue') || '[]'))
+      queue: new Set(JSON.parse(localStorage.getItem('antennapodder_tag_filter_queue') || '[]')),
+      inbox: new Set(JSON.parse(localStorage.getItem('antennapodder_tag_filter_inbox') || '[]'))
     },
+    inbox: [],
+    inboxMissing: 0,
     playContext: null
   };
 
@@ -49,6 +52,15 @@
     viewPodcast: document.getElementById('view-podcast'),
     viewSettings: document.getElementById('view-settings'),
     viewQueue: document.getElementById('view-queue'),
+    viewInbox: document.getElementById('view-inbox'),
+    btnNavInbox: document.getElementById('btn-nav-inbox'),
+    btnInboxRemoveAll: document.getElementById('btn-inbox-remove-all'),
+    inboxSubtitle: document.getElementById('inbox-subtitle'),
+    inboxTagFilter: document.getElementById('inbox-tag-filter'),
+    inboxList: document.getElementById('inbox-list'),
+    inboxEmpty: document.getElementById('inbox-empty'),
+    inboxEmptyTitle: document.getElementById('inbox-empty-title'),
+    inboxEmptyDesc: document.getElementById('inbox-empty-desc'),
     btnNavQueue: document.getElementById('btn-nav-queue'),
     btnQueuePlay: document.getElementById('btn-queue-play'),
     queueSubtitle: document.getElementById('queue-subtitle'),
@@ -441,6 +453,7 @@
       let targetHash = '#/library';
       if (viewName === 'settings') targetHash = '#/settings';
       else if (viewName === 'queue') targetHash = '#/queue';
+      else if (viewName === 'inbox') targetHash = '#/inbox';
       else if (viewName === 'podcast' && state.currentPodcast) targetHash = `#/podcast/${state.currentPodcast.id}`;
 
       if (window.location.hash === targetHash) {
@@ -455,6 +468,7 @@
     el.viewPodcast.classList.remove('active');
     el.viewSettings.classList.remove('active');
     el.viewQueue.classList.remove('active');
+    el.viewInbox.classList.remove('active');
 
     if (viewName !== 'podcast' && state.multiSelectMode) {
       setMultiSelectMode(false);
@@ -471,6 +485,9 @@
     } else if (viewName === 'queue') {
       el.viewQueue.classList.add('active');
       loadQueue();
+    } else if (viewName === 'inbox') {
+      el.viewInbox.classList.add('active');
+      loadInbox();
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
@@ -489,6 +506,10 @@
     }
     if (hash === '#/queue') {
       switchView('queue', false);
+      return;
+    }
+    if (hash === '#/inbox') {
+      switchView('inbox', false);
       return;
     }
     switchView('library', false);
@@ -2929,6 +2950,11 @@
   el.btnNavLibrary.addEventListener('click', () => switchView('library'));
   el.btnNavSettings.addEventListener('click', () => switchView('settings'));
   el.btnNavQueue.addEventListener('click', () => switchView('queue'));
+  el.btnNavInbox.addEventListener('click', () => switchView('inbox'));
+  el.btnInboxRemoveAll.addEventListener('click', () => {
+    const ids = getVisibleInbox().map(e => e.id);
+    if (ids.length > 0) removeFromInbox(ids);
+  });
   el.btnQueuePlay.addEventListener('click', () => {
     const visible = getVisibleQueue();
     if (visible.length > 0) playQueueEpisode(visible[0]);
@@ -3433,6 +3459,7 @@
       if (!res.ok) throw new Error(data.error || res.statusText);
       await loadQueue(false);
       if (state.currentPodcast && el.viewPodcast.classList.contains('active')) renderEpisodesList();
+      if (el.viewInbox.classList.contains('active')) loadInbox();
       if (action === 'add') showToast(extra.where === 'front' ? 'Added to the top of the queue' : 'Added to the queue');
       if (action === 'remove') showToast('Removed from the queue');
     } catch (e) {
@@ -3522,6 +3549,123 @@
       item.querySelector('.btn-queue-down').addEventListener('click', () => queueAction('move', ep.id, { toIndex: index + 1 }));
       item.querySelector('.btn-queue-remove').addEventListener('click', () => queueAction('remove', ep.id));
       el.queueList.appendChild(item);
+    });
+  }
+
+  // ----------------------------------------------------
+  // Inbox (uploaded by AntennaPod; removals here go back to the phone)
+  // ----------------------------------------------------
+  function getVisibleInbox() {
+    const selected = state.tagFilters.inbox;
+    if (selected.size === 0) return state.inbox;
+    return state.inbox.filter(ep => (ep.podcast_tags || []).some(t => selected.has(t)));
+  }
+
+  async function loadInbox() {
+    try {
+      const res = await fetch('/api/inbox');
+      if (res.status === 401) {
+        el.modalLogin.classList.add('active');
+        return;
+      }
+      const data = await res.json();
+      state.inbox = data.episodes || [];
+      state.inboxMissing = data.missing || 0;
+      state.inbox.forEach(ep => {
+        if (ep.podcast_tags && ep.podcast_tags.length) state.tagMap[ep.podcast_url] = ep.podcast_tags;
+      });
+      renderInbox();
+    } catch (e) {
+      showToast('Failed to load inbox: ' + e.message, true);
+    }
+  }
+
+  async function removeFromInbox(episodeIds) {
+    try {
+      const res = await fetch('/api/inbox/remove', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ episodeIds })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || res.statusText);
+      showToast(`Removed ${data.count} ${data.count === 1 ? 'episode' : 'episodes'} from the inbox. AntennaPod applies it on its next sync.`);
+      await loadInbox();
+    } catch (e) {
+      showToast('Inbox update failed: ' + e.message, true);
+    }
+  }
+
+  function renderInbox() {
+    const inboxTags = new Set();
+    state.inbox.forEach(ep => (ep.podcast_tags || []).forEach(t => inboxTags.add(t)));
+    renderTagFilterBar('inbox', el.inboxTagFilter, [...inboxTags].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' })), renderInbox);
+
+    const visible = getVisibleInbox();
+    const parts = [`${state.inbox.length} ${state.inbox.length === 1 ? 'episode' : 'episodes'}`];
+    if (visible.length !== state.inbox.length) parts.push(`${visible.length} shown`);
+    if (state.inboxMissing > 0) parts.push(`${state.inboxMissing} not yet loaded from their feeds`);
+    el.inboxSubtitle.textContent = parts.join(' • ');
+    el.btnInboxRemoveAll.style.display = visible.length ? 'inline-flex' : 'none';
+
+    el.inboxList.innerHTML = '';
+    if (visible.length === 0) {
+      el.inboxEmpty.style.display = 'block';
+      if (state.inbox.length > 0) {
+        el.inboxEmptyTitle.textContent = 'No inbox episodes with the selected tags';
+        el.inboxEmptyDesc.textContent = 'Select other tags, or click All tags to show the whole inbox.';
+      } else {
+        el.inboxEmptyTitle.textContent = 'Your inbox is empty';
+        el.inboxEmptyDesc.textContent = 'New episodes appear here after AntennaPod on your phone syncs its inbox.';
+      }
+      return;
+    }
+    el.inboxEmpty.style.display = 'none';
+
+    visible.forEach(ep => {
+      const isCurrentActive = state.activeEpisode && state.activeEpisode.id === ep.id;
+      const item = document.createElement('div');
+      item.className = `episode-item queue-item ${isCurrentActive ? 'queue-item-active' : ''}`;
+      const playIcon = isCurrentActive && state.isPlaying
+        ? '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"></rect><rect x="14" y="4" width="4" height="16"></rect></svg>'
+        : '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>';
+      const art = ep.image_url || ep.podcast_image_url;
+      item.innerHTML = `
+        <button class="episode-play-btn" title="Play">${playIcon}</button>
+        ${art ? `<img class="queue-item-art" src="${escapeHtml(art)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">` : '<div class="queue-item-art"></div>'}
+        <div class="episode-content">
+          <div class="episode-meta">
+            <a href="#/podcast/${ep.podcast_id}" class="queue-item-podcast">${escapeHtml(ep.podcast_title)}</a>
+            <span>&bull;</span>
+            <span>${formatDate(ep.pub_date)}</span>
+            <span>&bull;</span>
+            <span>${formatTime(ep.duration || ep.total_duration)}</span>
+          </div>
+          <div class="episode-title">${escapeHtml(ep.title)}</div>
+          <div class="episode-desc-snippet">${cleanSnippet(ep.description)}</div>
+          ${(ep.podcast_tags || []).length ? `<div class="podcast-card-tags">${ep.podcast_tags.map(t => `<span class="tag-pill">${escapeHtml(t)}</span>`).join('')}</div>` : ''}
+        </div>
+        <div class="episode-actions">
+          <button class="btn-icon btn-inbox-queue" title="Add to queue">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line><line x1="8" y1="18" x2="14" y2="18"></line><line x1="18" y1="15" x2="18" y2="21"></line><line x1="15" y1="18" x2="21" y2="18"></line></svg>
+          </button>
+          <button class="btn-icon btn-inbox-remove" title="Remove from inbox">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+          </button>
+        </div>
+      `;
+      item.querySelector('.episode-play-btn').addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (isCurrentActive) {
+          togglePlayPause();
+        } else {
+          playEpisode(ep, queuePodcastOf(ep));
+        }
+        renderInbox();
+      });
+      item.querySelector('.btn-inbox-queue').addEventListener('click', () => queueAction('add', ep.id));
+      item.querySelector('.btn-inbox-remove').addEventListener('click', () => removeFromInbox([ep.id]));
+      el.inboxList.appendChild(item);
     });
   }
 

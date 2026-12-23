@@ -31,6 +31,11 @@
         <span>Library</span>
       </button>
 
+      <button class="btn btn-secondary" id="btn-nav-inbox" title="Inbox">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"></polyline><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"></path></svg>
+        <span>Inbox</span>
+      </button>
+
       <button class="btn btn-secondary" id="btn-nav-queue" title="Queue">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line><line x1="8" y1="18" x2="21" y2="18"></line><line x1="3" y1="6" x2="3.01" y2="6"></line><line x1="3" y1="12" x2="3.01" y2="12"></line><line x1="3" y1="18" x2="3.01" y2="18"></line></svg>
         <span>Queue</span>
@@ -222,6 +227,26 @@
 
       <div id="episodes-list">
         <!-- Episodes injected here -->
+      </div>
+    </section>
+
+    <!-- View: Inbox -->
+    <section id="view-inbox" class="view-panel">
+      <div class="view-header">
+        <div>
+          <h1 class="view-title">Inbox</h1>
+          <div id="inbox-subtitle" class="queue-subtitle"></div>
+        </div>
+        <button class="btn btn-secondary" id="btn-inbox-remove-all" title="Remove all shown episodes from the inbox">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+          <span>Remove All Shown</span>
+        </button>
+      </div>
+      <div id="inbox-tag-filter" class="tag-filter-bar" style="display: none;"></div>
+      <div id="inbox-list" class="episodes-list"></div>
+      <div id="inbox-empty" class="empty-state" style="display: none;">
+        <h3 id="inbox-empty-title">Your inbox is empty</h3>
+        <p id="inbox-empty-desc">New episodes appear here after AntennaPod on your phone syncs its inbox.</p>
       </div>
     </section>
 

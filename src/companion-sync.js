@@ -23,6 +23,25 @@ export function initCompanionTables(db) {
       FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
     );
 
+    CREATE TABLE IF NOT EXISTS inbox_items (
+      user_id INTEGER NOT NULL,
+      position INTEGER NOT NULL,
+      podcast_url TEXT,
+      episode_url TEXT NOT NULL,
+      guid TEXT,
+      PRIMARY KEY(user_id, position),
+      FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS inbox_dismissals (
+      user_id INTEGER NOT NULL,
+      episode_url TEXT NOT NULL,
+      guid TEXT,
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY(user_id, episode_url),
+      FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
     CREATE TABLE IF NOT EXISTS sync_timestamps (
       user_id INTEGER NOT NULL,
       name TEXT NOT NULL,
@@ -172,10 +191,61 @@ export function removePlayedFromQueue(db, userId, episodeUrl, guid) {
   return true;
 }
 
-// Queue with episode details for the web UI. Items that the server does not
-// know yet (feed not fetched) are counted but not returned.
-export function getQueueEpisodes(db, userId) {
-  const queue = getQueue(db, userId);
+// ----------------------------------------------------
+// Inbox: the phone is the source. It uploads its whole inbox on each sync.
+// The web app records removals as dismissals; the phone downloads them,
+// removes those episodes from its inbox, then uploads the new inbox.
+// ----------------------------------------------------
+
+export function getInbox(db, userId) {
+  const rows = db.prepare('SELECT podcast_url, episode_url, guid FROM inbox_items WHERE user_id = ? ORDER BY position ASC').all(userId);
+  const dismissed = db.prepare('SELECT episode_url, guid FROM inbox_dismissals WHERE user_id = ? ORDER BY created_at ASC').all(userId);
+  return {
+    timestamp: getTimestamp(db, userId, 'inbox'),
+    items: rows.map(r => ({ podcast: r.podcast_url, episode: r.episode_url, guid: r.guid })),
+    dismissed: dismissed.map(r => ({ episode: r.episode_url, guid: r.guid }))
+  };
+}
+
+export function replaceInboxFromClient(db, userId, items) {
+  const clean = normalizeQueueItems(items);
+  return inTransaction(db, () => {
+    db.prepare('DELETE FROM inbox_items WHERE user_id = ?').run(userId);
+    const insert = db.prepare('INSERT INTO inbox_items (user_id, position, podcast_url, episode_url, guid) VALUES (?, ?, ?, ?, ?)');
+    clean.forEach((item, index) => {
+      insert.run(userId, index, item.podcast, item.episode, item.guid);
+    });
+    const episodes = new Set(clean.map(i => i.episode));
+    const guids = new Set(clean.map(i => i.guid).filter(Boolean));
+    const dismissals = db.prepare('SELECT episode_url, guid FROM inbox_dismissals WHERE user_id = ?').all(userId);
+    const remove = db.prepare('DELETE FROM inbox_dismissals WHERE user_id = ? AND episode_url = ?');
+    for (const d of dismissals) {
+      if (!episodes.has(d.episode_url) && !(d.guid && guids.has(d.guid))) {
+        remove.run(userId, d.episode_url);
+      }
+    }
+    touchTimestamp(db, userId, 'inbox');
+    return getInbox(db, userId);
+  });
+}
+
+export function dismissInboxEpisodes(db, userId, episodeIds) {
+  const now = Date.now();
+  const insert = db.prepare('INSERT OR REPLACE INTO inbox_dismissals (user_id, episode_url, guid, created_at) VALUES (?, ?, ?, ?)');
+  let count = 0;
+  inTransaction(db, () => {
+    for (const id of episodeIds) {
+      const item = episodeToQueueItem(db, parseInt(id, 10));
+      if (!item) continue;
+      insert.run(userId, item.episode, item.guid, now);
+      count++;
+    }
+  });
+  return count;
+}
+
+// Resolves synced items (podcast, episode, guid) to episode rows of this server.
+function resolveEpisodes(db, userId, items) {
   const byUrl = db.prepare(`
     SELECT e.id FROM episodes e JOIN podcasts p ON p.id = e.podcast_id
     WHERE e.enclosure_url = ? ORDER BY (p.url = ?) DESC, e.id DESC LIMIT 1
@@ -198,19 +268,48 @@ export function getQueueEpisodes(db, userId) {
     )
     WHERE e.id = ?
   `);
-
   const episodes = [];
   let missing = 0;
-  for (const item of queue.items) {
+  for (const item of items) {
     let row = byUrl.get(item.episode, item.podcast || '');
     if (!row && item.guid) row = byGuid.get(item.guid, item.podcast || '');
-    if (!row) {
+    const ep = row ? details.get(userId, row.id) : null;
+    if (!ep) {
       missing++;
       continue;
     }
-    const ep = details.get(userId, row.id);
-    if (ep) episodes.push(ep);
+    episodes.push(ep);
   }
+  return { episodes, missing };
+}
+
+// Inbox for the web UI: hides episodes that were dismissed, queued or played
+// on the web since the phone's last upload.
+export function getInboxEpisodes(db, userId) {
+  const inbox = getInbox(db, userId);
+  const hidden = new Set();
+  for (const d of inbox.dismissed) {
+    hidden.add(d.episode);
+    if (d.guid) hidden.add('guid:' + d.guid);
+  }
+  for (const q of getQueue(db, userId).items) {
+    hidden.add(q.episode);
+    if (q.guid) hidden.add('guid:' + q.guid);
+  }
+  const visible = inbox.items.filter(i => !hidden.has(i.episode) && !(i.guid && hidden.has('guid:' + i.guid)));
+  const { episodes, missing } = resolveEpisodes(db, userId, visible);
+  return {
+    timestamp: inbox.timestamp,
+    episodes: episodes.filter(e => !e.is_played),
+    missing
+  };
+}
+
+// Queue with episode details for the web UI. Items that the server does not
+// know yet (feed not fetched) are counted but not returned.
+export function getQueueEpisodes(db, userId) {
+  const queue = getQueue(db, userId);
+  const { episodes, missing } = resolveEpisodes(db, userId, queue.items);
   return { timestamp: queue.timestamp, episodes, missing };
 }
 
@@ -304,6 +403,22 @@ export function handleCompanionRoutes(db, authUser, req, res, pathname, body) {
         return true;
       }
       sendJson(200, uploadQueueFromClient(db, authUser.id, body));
+      return true;
+    }
+  }
+
+  if (pathname === '/api/antennapodder/inbox.json') {
+    if (method === 'GET') {
+      sendJson(200, getInbox(db, authUser.id));
+      return true;
+    }
+    if (method === 'PUT' || method === 'POST') {
+      if (!body || typeof body !== 'object' || !Array.isArray(body.items)) {
+        sendJson(400, { error: 'items must be an array' });
+        return true;
+      }
+      const result = replaceInboxFromClient(db, authUser.id, body.items);
+      sendJson(200, { timestamp: result.timestamp, count: result.items.length, dismissed: result.dismissed });
       return true;
     }
   }
