@@ -32,6 +32,10 @@ const cleanupTimer = setInterval(() => {
 }, 5 * 60 * 1000);
 if (cleanupTimer.unref) cleanupTimer.unref();
 
+function escapeHtmlText(text) {
+  return String(text).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
 export function authenticateGpodderRequest(db, req) {
   // 1. Check HTTP Basic Auth header
   const authHeader = req.headers['authorization'];
@@ -213,10 +217,21 @@ export async function handleGpodderRoutes(db, req, res, pathname, query, body) {
       return true;
     }
 
-    // If POST or auto-approve:
-    const adminUser = getUserByUsername(db, process.env.ANTENNAPODDER_USER || 'admin');
-    if (method === 'POST' || query.get('confirm') === '1') {
-      flowData.approvedUser = adminUser;
+    // Approve only for a signed-in user: a web session cookie, or the
+    // username and password sent with the form below.
+    let approver = authenticateGpodderRequest(db, req);
+    let loginFailed = false;
+    if (!approver && method === 'POST' && body && body.username && body.password) {
+      const candidate = getUserByUsername(db, String(body.username));
+      if (candidate && verifyPassword(String(body.password), candidate.password_hash, candidate.salt)) {
+        approver = { id: candidate.id, username: candidate.username };
+      } else {
+        loginFailed = true;
+      }
+    }
+
+    if (approver && method === 'POST') {
+      flowData.approvedUser = getUserByUsername(db, approver.username);
       res.writeHead(200, { 'Content-Type': 'text/html; charset=UTF-8' });
       res.end(`<!DOCTYPE html>
         <html>
@@ -230,16 +245,23 @@ export async function handleGpodderRoutes(db, req, res, pathname, query, body) {
       return true;
     }
 
-    // Render approval page
-    res.writeHead(200, { 'Content-Type': 'text/html; charset=UTF-8' });
+    const inputStyle = 'width: 100%; box-sizing: border-box; margin-bottom: 0.75rem; padding: 0.6rem; border-radius: 8px; border: 1px solid #313244; background: #1e1e2e; color: #cdd6f4;';
+    const credentialFields = approver ? '' : `
+            <input name="username" autocomplete="username" placeholder="Username" required style="${inputStyle}">
+            <input name="password" type="password" autocomplete="current-password" placeholder="Password" required style="${inputStyle}">`;
+    const intro = approver
+      ? `Click below to authorize AntennaPod to sync with your account (<strong>${escapeHtmlText(approver.username)}</strong>).`
+      : 'Sign in to authorize AntennaPod to sync with your account.';
+    res.writeHead(loginFailed ? 401 : 200, { 'Content-Type': 'text/html; charset=UTF-8' });
     res.end(`<!DOCTYPE html>
       <html>
       <head><title>Connect AntennaPod</title><meta name="viewport" content="width=device-width, initial-scale=1"></head>
       <body style="font-family: sans-serif; background: #1e1e2e; color: #cdd6f4; text-align: center; padding: 3rem 1rem;">
         <div style="max-width: 420px; margin: 0 auto; background: #181825; padding: 2rem; border-radius: 12px; border: 1px solid #313244;">
           <h2 style="margin-bottom: 0.5rem;">Connect to AntennaPodder</h2>
-          <p style="color: #bac2de; font-size: 0.9rem; margin-bottom: 1.5rem;">Click below to authorize AntennaPod to sync with your account (<strong>${adminUser.username}</strong>).</p>
-          <form method="POST">
+          <p style="color: #bac2de; font-size: 0.9rem; margin-bottom: 1.5rem;">${intro}</p>
+          ${loginFailed ? '<p style="color: #f38ba8; font-size: 0.9rem;">Wrong username or password.</p>' : ''}
+          <form method="POST">${credentialFields}
             <button type="submit" style="background: #cba6f7; color: #11111b; border: 0; padding: 0.75rem 1.5rem; font-size: 1rem; font-weight: 700; border-radius: 8px; cursor: pointer; width: 100%;">Grant Access to AntennaPod</button>
           </form>
         </div>
