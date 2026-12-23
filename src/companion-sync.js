@@ -142,8 +142,9 @@ function episodeToQueueItem(db, episodeId) {
   return { podcast: row.podcast_url, episode: row.enclosure_url, guid: row.guid };
 }
 
+// Matches by episode URL only: some feeds reuse one guid for many episodes.
 function queueIndexOf(items, item) {
-  return items.findIndex(i => i.episode === item.episode || (item.guid && i.guid === item.guid));
+  return items.findIndex(i => i.episode === item.episode);
 }
 
 export function addEpisodeToQueue(db, userId, episodeId, where = 'end') {
@@ -216,11 +217,10 @@ export function replaceInboxFromClient(db, userId, items) {
       insert.run(userId, index, item.podcast, item.episode, item.guid);
     });
     const episodes = new Set(clean.map(i => i.episode));
-    const guids = new Set(clean.map(i => i.guid).filter(Boolean));
     const dismissals = db.prepare('SELECT episode_url, guid FROM inbox_dismissals WHERE user_id = ?').all(userId);
     const remove = db.prepare('DELETE FROM inbox_dismissals WHERE user_id = ? AND episode_url = ?');
     for (const d of dismissals) {
-      if (!episodes.has(d.episode_url) && !(d.guid && guids.has(d.guid))) {
+      if (!episodes.has(d.episode_url)) {
         remove.run(userId, d.episode_url);
       }
     }
@@ -287,16 +287,11 @@ function resolveEpisodes(db, userId, items) {
 // on the web since the phone's last upload.
 export function getInboxEpisodes(db, userId) {
   const inbox = getInbox(db, userId);
-  const hidden = new Set();
-  for (const d of inbox.dismissed) {
-    hidden.add(d.episode);
-    if (d.guid) hidden.add('guid:' + d.guid);
-  }
+  const hidden = new Set(inbox.dismissed.map(d => d.episode));
   for (const q of getQueue(db, userId).items) {
     hidden.add(q.episode);
-    if (q.guid) hidden.add('guid:' + q.guid);
   }
-  const visible = inbox.items.filter(i => !hidden.has(i.episode) && !(i.guid && hidden.has('guid:' + i.guid)));
+  const visible = inbox.items.filter(i => !hidden.has(i.episode));
   const { episodes, missing } = resolveEpisodes(db, userId, visible);
   return {
     timestamp: inbox.timestamp,

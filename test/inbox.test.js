@@ -32,3 +32,18 @@ test('Inbox comes from the phone, web removals go back to the phone', async (t) 
   const stillPending = replaceInboxFromClient(db, user.id, [item(3)]);
   assert.equal(stillPending.dismissed.length, 1, 'a dismissal stays while the phone still has the episode');
 });
+
+test('Queue edits match episodes by URL when feeds reuse one guid', async () => {
+  const { addEpisodeToQueue, removeEpisodeFromQueue, getQueue, replaceQueue } = await import('../src/companion-sync.js');
+  const db = getDatabase(path.join(process.cwd(), 'data-test-inbox-2'));
+  const user = getUserByUsername(db, 'admin');
+  const podcastId = upsertPodcast(db, { url: 'https://feeds.example.com/shared.xml', title: 'Shared' });
+  const a = upsertEpisode(db, podcastId, { guid: 'same', title: 'A', enclosureUrl: 'https://cdn.example.com/a.mp3' });
+  const shared = { podcast: 'https://feeds.example.com/shared.xml', guid: 'same' };
+  replaceQueue(db, user.id, [{ ...shared, episode: 'https://cdn.example.com/b.mp3' }, { ...shared, episode: 'https://cdn.example.com/a.mp3' }]);
+  removeEpisodeFromQueue(db, user.id, a);
+  assert.deepEqual(getQueue(db, user.id).items.map(i => i.episode), ['https://cdn.example.com/b.mp3']);
+  addEpisodeToQueue(db, user.id, a);
+  assert.equal(getQueue(db, user.id).items.length, 2);
+  fs.rmSync(path.join(process.cwd(), 'data-test-inbox-2'), { recursive: true, force: true });
+});
