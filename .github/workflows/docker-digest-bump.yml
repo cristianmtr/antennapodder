@@ -34,10 +34,11 @@ jobs:
         id: digest
         run: |
           set -euo pipefail
-          # docker manifest inspect returns the digest with a "sha256:" prefix.
-          # Strip it so the substitution below yields a single "sha256:..." token.
-          digest="$(docker manifest inspect node:22-alpine \
-            | jq -r '.manifests[0].digest' | sed 's/^sha256://')"
+          # Use the digest of the multi-arch index, not of one platform
+          # manifest: a platform digest makes every image variant use that
+          # platform's base (the arm64 image then fails with "exec format error").
+          digest="$(docker buildx imagetools inspect node:22-alpine \
+            --format '{{json .Manifest}}' | jq -r '.digest' | sed 's/^sha256://')"
           echo "Resolved node:22-alpine digest: sha256:${digest}"
           echo "digest=${digest}" >> "$GITHUB_OUTPUT"
 
