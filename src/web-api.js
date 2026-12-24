@@ -42,6 +42,7 @@ import {
   getInboxEpisodes,
   dismissInboxEpisodes
 } from './companion-sync.js';
+import { searchLibrary } from './library-search.js';
 
 export function getAuthenticatedUser(db, req) {
   const cookieHeader = req.headers['cookie'];
@@ -562,6 +563,22 @@ export async function handleWebRoutes(db, req, res, pathname, query, body) {
   // ----------------------------------------------------
   // Podcast Directory Search: GET /api/search?q=query
   // ----------------------------------------------------
+  // Library search: GET /api/search/library?q=...&titles=1&descriptions=1&offset=0
+  if (pathname === '/api/search/library' && method === 'GET') {
+    const result = searchLibrary(db, authUser.id, query.get('q') || '', {
+      titles: query.get('titles') !== '0',
+      descriptions: query.get('descriptions') !== '0',
+      offset: query.get('offset'),
+      limit: query.get('limit')
+    });
+    const { tags } = getTagMap(db, authUser.id);
+    for (const ep of result.episodes) {
+      ep.podcast_tags = tags[ep.podcast_url] || [];
+    }
+    sendJson(200, result);
+    return true;
+  }
+
   if (pathname === '/api/search' && method === 'GET') {
     const q = query.get('q');
     if (!q || !q.trim()) {

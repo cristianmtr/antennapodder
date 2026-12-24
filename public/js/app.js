@@ -42,6 +42,15 @@
     },
     inbox: [],
     inboxMissing: 0,
+    search: {
+      query: '',
+      titles: localStorage.getItem('antennapodder_search_titles') !== '0',
+      descriptions: localStorage.getItem('antennapodder_search_descriptions') !== '0',
+      episodes: [],
+      podcasts: [],
+      hasMore: false,
+      requestId: 0
+    },
     playContext: null
   };
 
@@ -53,6 +62,15 @@
     viewSettings: document.getElementById('view-settings'),
     viewQueue: document.getElementById('view-queue'),
     viewInbox: document.getElementById('view-inbox'),
+    viewSearch: document.getElementById('view-search'),
+    btnNavSearch: document.getElementById('btn-nav-search'),
+    librarySearchInput: document.getElementById('library-search-input'),
+    searchFieldTitles: document.getElementById('search-field-titles'),
+    searchFieldDescriptions: document.getElementById('search-field-descriptions'),
+    searchPodcasts: document.getElementById('search-podcasts'),
+    searchSubtitle: document.getElementById('search-subtitle'),
+    searchResults: document.getElementById('search-results'),
+    btnSearchMore: document.getElementById('btn-search-more'),
     btnNavInbox: document.getElementById('btn-nav-inbox'),
     btnInboxRemoveAll: document.getElementById('btn-inbox-remove-all'),
     inboxSubtitle: document.getElementById('inbox-subtitle'),
@@ -454,6 +472,7 @@
       if (viewName === 'settings') targetHash = '#/settings';
       else if (viewName === 'queue') targetHash = '#/queue';
       else if (viewName === 'inbox') targetHash = '#/inbox';
+      else if (viewName === 'search') targetHash = '#/search';
       else if (viewName === 'podcast' && state.currentPodcast) targetHash = `#/podcast/${state.currentPodcast.id}`;
 
       if (window.location.hash === targetHash) {
@@ -469,6 +488,7 @@
     el.viewSettings.classList.remove('active');
     el.viewQueue.classList.remove('active');
     el.viewInbox.classList.remove('active');
+    el.viewSearch.classList.remove('active');
 
     if (viewName !== 'podcast' && state.multiSelectMode) {
       setMultiSelectMode(false);
@@ -488,6 +508,11 @@
     } else if (viewName === 'inbox') {
       el.viewInbox.classList.add('active');
       loadInbox();
+    } else if (viewName === 'search') {
+      el.viewSearch.classList.add('active');
+      renderSearchFields();
+      loadQueue(false);
+      setTimeout(() => el.librarySearchInput.focus(), 0);
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
@@ -510,6 +535,10 @@
     }
     if (hash === '#/inbox') {
       switchView('inbox', false);
+      return;
+    }
+    if (hash === '#/search') {
+      switchView('search', false);
       return;
     }
     switchView('library', false);
@@ -2951,6 +2980,21 @@
   el.btnNavSettings.addEventListener('click', () => switchView('settings'));
   el.btnNavQueue.addEventListener('click', () => switchView('queue'));
   el.btnNavInbox.addEventListener('click', () => switchView('inbox'));
+  el.btnNavSearch.addEventListener('click', () => switchView('search'));
+  let searchDebounce = null;
+  el.librarySearchInput.addEventListener('input', () => {
+    clearTimeout(searchDebounce);
+    searchDebounce = setTimeout(() => runLibrarySearch(), 350);
+  });
+  el.librarySearchInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      clearTimeout(searchDebounce);
+      runLibrarySearch();
+    }
+  });
+  el.searchFieldTitles.addEventListener('click', () => toggleSearchField('titles'));
+  el.searchFieldDescriptions.addEventListener('click', () => toggleSearchField('descriptions'));
+  el.btnSearchMore.addEventListener('click', () => runLibrarySearch(true));
   el.btnInboxRemoveAll.addEventListener('click', () => {
     const ids = getVisibleInbox().map(e => e.id);
     if (ids.length > 0) removeFromInbox(ids);
@@ -3460,6 +3504,7 @@
       await loadQueue(false);
       if (state.currentPodcast && el.viewPodcast.classList.contains('active')) renderEpisodesList();
       if (el.viewInbox.classList.contains('active')) loadInbox();
+      if (el.viewSearch.classList.contains('active')) renderSearchResults();
       if (action === 'add') showToast(extra.where === 'front' ? 'Added to the top of the queue' : 'Added to the queue');
       if (action === 'remove') showToast('Removed from the queue');
     } catch (e) {
@@ -3666,6 +3711,136 @@
       item.querySelector('.btn-inbox-queue').addEventListener('click', () => queueAction('add', ep.id));
       item.querySelector('.btn-inbox-remove').addEventListener('click', () => removeFromInbox([ep.id]));
       el.inboxList.appendChild(item);
+    });
+  }
+
+  // ----------------------------------------------------
+  // Library search (same rules as the AntennaPod app)
+  // ----------------------------------------------------
+  function renderSearchFields() {
+    el.searchFieldTitles.classList.toggle('active', state.search.titles);
+    el.searchFieldDescriptions.classList.toggle('active', state.search.descriptions);
+  }
+
+  function toggleSearchField(field) {
+    const other = field === 'titles' ? 'descriptions' : 'titles';
+    if (state.search[field] && !state.search[other]) return;
+    state.search[field] = !state.search[field];
+    localStorage.setItem(`antennapodder_search_${field}`, state.search[field] ? '1' : '0');
+    renderSearchFields();
+    runLibrarySearch();
+  }
+
+  async function runLibrarySearch(loadMore = false) {
+    const query = el.librarySearchInput.value.trim();
+    const requestId = ++state.search.requestId;
+    if (!query) {
+      state.search = { ...state.search, query: '', episodes: [], podcasts: [], hasMore: false };
+      renderSearchResults();
+      return;
+    }
+    const offset = loadMore ? state.search.episodes.length : 0;
+    const params = new URLSearchParams({
+      q: query,
+      titles: state.search.titles ? '1' : '0',
+      descriptions: state.search.descriptions ? '1' : '0',
+      offset: String(offset)
+    });
+    el.btnSearchMore.disabled = true;
+    try {
+      const res = await fetch(`/api/search/library?${params}`);
+      if (res.status === 401) {
+        el.modalLogin.classList.add('active');
+        return;
+      }
+      const data = await res.json();
+      if (requestId !== state.search.requestId) return;
+      state.search.query = query;
+      state.search.episodes = loadMore ? state.search.episodes.concat(data.episodes) : data.episodes;
+      if (!loadMore) state.search.podcasts = data.podcasts;
+      state.search.hasMore = data.hasMore;
+      renderSearchResults();
+    } catch (e) {
+      showToast('Search failed: ' + e.message, true);
+    } finally {
+      el.btnSearchMore.disabled = false;
+    }
+  }
+
+  function renderSearchResults() {
+    const { query, episodes, podcasts, hasMore } = state.search;
+
+    el.searchPodcasts.innerHTML = '';
+    el.searchPodcasts.style.display = podcasts.length ? 'flex' : 'none';
+    podcasts.forEach(pod => {
+      const chip = document.createElement('a');
+      chip.className = 'search-podcast-chip';
+      chip.href = `#/podcast/${pod.id}`;
+      chip.innerHTML = `
+        ${pod.image_url ? `<img src="${escapeHtml(pod.image_url)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">` : ''}
+        <span>${escapeHtml(pod.title)}</span>
+      `;
+      el.searchPodcasts.appendChild(chip);
+    });
+
+    if (!query) {
+      el.searchSubtitle.textContent = '';
+    } else if (episodes.length === 0) {
+      el.searchSubtitle.textContent = `No episodes found for ${query}`;
+    } else {
+      el.searchSubtitle.textContent = `${episodes.length}${hasMore ? '+' : ''} ${episodes.length === 1 ? 'episode' : 'episodes'}`;
+    }
+    el.btnSearchMore.style.display = hasMore ? 'inline-flex' : 'none';
+
+    el.searchResults.innerHTML = '';
+    episodes.forEach(ep => {
+      const isCurrentActive = state.activeEpisode && state.activeEpisode.id === ep.id;
+      const inQueue = state.queueIds.has(ep.id);
+      const item = document.createElement('div');
+      item.className = `episode-item queue-item ${ep.is_played ? 'played' : ''} ${isCurrentActive ? 'queue-item-active' : ''}`;
+      const playIcon = isCurrentActive && state.isPlaying
+        ? '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"></rect><rect x="14" y="4" width="4" height="16"></rect></svg>'
+        : '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>';
+      const art = ep.image_url || ep.podcast_image_url;
+      item.innerHTML = `
+        <button class="episode-play-btn" title="Play">${playIcon}</button>
+        ${art ? `<img class="queue-item-art" src="${escapeHtml(art)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">` : '<div class="queue-item-art"></div>'}
+        <div class="episode-content">
+          <div class="episode-meta">
+            <a href="#/podcast/${ep.podcast_id}" class="queue-item-podcast">${escapeHtml(ep.podcast_title)}</a>
+            <span>&bull;</span>
+            <span>${formatDate(ep.pub_date)}</span>
+            <span>&bull;</span>
+            <span>${formatTime(ep.duration || ep.total_duration)}</span>
+            ${ep.is_played ? '<span style="color: var(--ctp-green); font-weight: 600;">✓ Played</span>' : ''}
+            ${inQueue ? '<span class="episode-queue-badge">In queue</span>' : ''}
+          </div>
+          <div class="episode-title">${escapeHtml(ep.title)}</div>
+          <div class="episode-desc-snippet">${cleanSnippet(ep.description)}</div>
+        </div>
+        <div class="episode-actions">
+          <button class="btn-icon btn-episode-info" title="Episode Info">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
+          </button>
+          <button class="btn-icon btn-search-queue" title="${inQueue ? 'Remove from queue' : 'Add to queue'}">
+            ${inQueue
+              ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>'
+              : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line><line x1="8" y1="18" x2="14" y2="18"></line><line x1="18" y1="15" x2="18" y2="21"></line><line x1="15" y1="18" x2="21" y2="18"></line></svg>'}
+          </button>
+        </div>
+      `;
+      item.querySelector('.episode-play-btn').addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (isCurrentActive) {
+          togglePlayPause();
+        } else {
+          playEpisode(ep, queuePodcastOf(ep));
+        }
+        renderSearchResults();
+      });
+      item.querySelector('.btn-episode-info').addEventListener('click', () => showEpisodeDetailsModal(ep, queuePodcastOf(ep), episodes));
+      item.querySelector('.btn-search-queue').addEventListener('click', () => queueAction(inQueue ? 'remove' : 'add', ep.id));
+      el.searchResults.appendChild(item);
     });
   }
 

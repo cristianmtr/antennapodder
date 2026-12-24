@@ -31,6 +31,11 @@
         <span>Library</span>
       </button>
 
+      <button class="btn btn-secondary" id="btn-nav-search" title="Search all episodes">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+        <span>Search</span>
+      </button>
+
       <button class="btn btn-secondary" id="btn-nav-inbox" title="Inbox">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"></polyline><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"></path></svg>
         <span>Inbox</span>
@@ -227,6 +232,29 @@
 
       <div id="episodes-list">
         <!-- Episodes injected here -->
+      </div>
+    </section>
+
+    <!-- View: Search -->
+    <section id="view-search" class="view-panel">
+      <div class="view-header">
+        <div>
+          <h1 class="view-title">Search</h1>
+          <div class="queue-subtitle">Every word must match. Put the whole query in "double quotes" to find an exact phrase.</div>
+        </div>
+      </div>
+      <div class="search-bar">
+        <input type="search" id="library-search-input" class="form-input" placeholder="Search all episodes of your subscriptions..." autocomplete="off">
+        <div class="filter-btn-group" style="display: flex; gap: 0.25rem;">
+          <button class="filter-btn active" id="search-field-titles" type="button">Titles</button>
+          <button class="filter-btn active" id="search-field-descriptions" type="button">Descriptions</button>
+        </div>
+      </div>
+      <div id="search-podcasts" class="search-podcasts" style="display: none;"></div>
+      <div id="search-subtitle" class="queue-subtitle" style="margin-bottom: 0.75rem;"></div>
+      <div id="search-results" class="episodes-list"></div>
+      <div style="text-align: center; margin: 1rem 0;">
+        <button class="btn btn-secondary" id="btn-search-more" style="display: none;">Load More</button>
       </div>
     </section>
 

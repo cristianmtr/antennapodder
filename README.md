@@ -200,3 +200,7 @@ The gPodder protocol has no queue and no tags. This fork adds two routes for Ant
 - `GET`/`PUT /api/antennapodder/tags.json`: tags per feed URL as `{ timestamp, tags: { "<feed url>": ["News"] } }`. A `PUT` is applied only when `base_timestamp` matches.
 
 Both routes accept the same authentication as the gPodder and Nextcloud routes. The web app has an Inbox view, a Queue view, tag filters on the library, the inbox and the queue, and a tag editor on the podcast page.
+
+## Episode search (fork addition)
+
+The Search view searches the titles and descriptions of all episodes of your subscriptions, and lists matching podcasts. It uses the rules of the AntennaPod app: every word must match, and a query fully in double quotes is one exact phrase. The Titles and Descriptions buttons choose the fields. The route is `GET /api/search/library?q=...&titles=1&descriptions=1&offset=0`.

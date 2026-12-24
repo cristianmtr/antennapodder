@@ -2164,3 +2164,47 @@ video:-webkit-full-screen {
     display: none;
   }
 }
+
+/* Library search */
+.search-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+  margin-bottom: 1.25rem;
+}
+
+.search-bar .form-input {
+  flex: 1 1 320px;
+}
+
+.search-podcasts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.search-podcast-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.3rem 0.75rem 0.3rem 0.3rem;
+  border: 1px solid var(--theme-border);
+  border-radius: 999px;
+  color: var(--theme-text);
+  text-decoration: none;
+  font-size: 0.85rem;
+}
+
+.search-podcast-chip:hover {
+  border-color: var(--theme-accent);
+  color: var(--theme-accent);
+}
+
+.search-podcast-chip img {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  object-fit: cover;
+}
