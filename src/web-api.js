@@ -187,7 +187,7 @@ export async function handleWebRoutes(db, req, res, pathname, query, body) {
     }
     let result = null;
     if (queueActionMatch[1] === 'add') {
-      result = addEpisodeToQueue(db, authUser.id, episodeId, body?.where === 'front' ? 'front' : 'end');
+      result = addEpisodeToQueue(db, authUser.id, episodeId, body?.where === 'front' ? 'front' : 'end', body?.onlyIfAbsent === true);
     } else if (queueActionMatch[1] === 'remove') {
       result = removeEpisodeFromQueue(db, authUser.id, episodeId);
     } else {
@@ -489,7 +489,7 @@ export async function handleWebRoutes(db, req, res, pathname, query, body) {
       position: posSec,
       total: totSec,
       isPlayed: played,
-      device: 'web',
+      device: 'web-player',
       action: action || 'play'
     });
     if (played === 1) {

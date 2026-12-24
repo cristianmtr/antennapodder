@@ -539,7 +539,7 @@ export async function handleGpodderRoutes(db, req, res, pathname, query, body) {
       res.end('Unauthorized');
       return true;
     }
-    if (handleCompanionRoutes(db, authUser, req, res, pathname, body)) {
+    if (handleCompanionRoutes(db, authUser, req, res, pathname, body, query)) {
       return true;
     }
     res.writeHead(404, { 'Content-Type': 'application/json' });

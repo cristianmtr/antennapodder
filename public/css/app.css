@@ -2208,3 +2208,51 @@ video:-webkit-full-screen {
   border-radius: 50%;
   object-fit: cover;
 }
+
+/* Playback speed stepper (replaces the speed dropdown) */
+.speed-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.1rem;
+  padding: 0.15rem;
+  cursor: default;
+}
+
+.speed-stepper button {
+  background: none;
+  border: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  border-radius: 4px;
+  line-height: 1;
+}
+
+.speed-stepper .speed-step {
+  width: 1.6rem;
+  height: 1.6rem;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.speed-stepper .speed-value {
+  min-width: 3.4rem;
+  padding: 0.25rem 0.2rem;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.speed-stepper button:hover:not(:disabled) {
+  background-color: var(--ctp-surface1);
+  color: var(--theme-accent);
+}
+
+.speed-stepper button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.video-fs-player-bar .speed-stepper button:hover:not(:disabled) {
+  background-color: rgba(255, 255, 255, 0.2);
+  color: #fff;
+}

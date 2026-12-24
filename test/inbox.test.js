@@ -47,3 +47,29 @@ test('Queue edits match episodes by URL when feeds reuse one guid', async () => 
   assert.equal(getQueue(db, user.id).items.length, 2);
   fs.rmSync(path.join(process.cwd(), 'data-test-inbox-2'), { recursive: true, force: true });
 });
+
+test('Web playback history lists web player plays, not mark-as-played', async () => {
+  const { getWebPlaybackHistory, addEpisodeToQueue, getQueue, replaceQueue } = await import('../src/companion-sync.js');
+  const { updateEpisodePlayback, toggleEpisodePlayed } = await import('../src/db.js');
+  const dir = path.join(process.cwd(), 'data-test-inbox-3');
+  const db = getDatabase(dir);
+  const user = getUserByUsername(db, 'admin');
+  const podcastId = upsertPodcast(db, { url: 'https://feeds.example.com/h.xml', title: 'H' });
+  const listened = upsertEpisode(db, podcastId, { guid: 'h1', title: 'Listened', enclosureUrl: 'https://cdn.example.com/h1.mp3', duration: 100 });
+  const marked = upsertEpisode(db, podcastId, { guid: 'h2', title: 'Marked', enclosureUrl: 'https://cdn.example.com/h2.mp3', duration: 100 });
+
+  const before = Date.now() - 1000;
+  updateEpisodePlayback(db, { userId: user.id, podcastUrl: 'https://feeds.example.com/h.xml', episodeUrl: 'https://cdn.example.com/h1.mp3', guid: 'h1', position: 30, total: 100, isPlayed: null, device: 'web-player', action: 'play' });
+  toggleEpisodePlayed(db, user.id, marked);
+
+  const history = getWebPlaybackHistory(db, user.id, before);
+  assert.deepEqual(history.items.map(i => i.episode), ['https://cdn.example.com/h1.mp3']);
+  assert.ok(history.items[0].played_at >= before);
+  assert.deepEqual(getWebPlaybackHistory(db, user.id, history.timestamp + 2000).items, []);
+
+  replaceQueue(db, user.id, [{ podcast: 'https://feeds.example.com/h.xml', episode: 'https://cdn.example.com/h2.mp3', guid: 'h2' }]);
+  addEpisodeToQueue(db, user.id, listened, 'front', true);
+  addEpisodeToQueue(db, user.id, marked, 'front', true);
+  assert.deepEqual(getQueue(db, user.id).items.map(i => i.episode), ['https://cdn.example.com/h1.mp3', 'https://cdn.example.com/h2.mp3'], 'onlyIfAbsent does not move a queued episode');
+  fs.rmSync(dir, { recursive: true, force: true });
+});

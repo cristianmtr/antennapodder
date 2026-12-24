@@ -147,11 +147,13 @@ function queueIndexOf(items, item) {
   return items.findIndex(i => i.episode === item.episode);
 }
 
-export function addEpisodeToQueue(db, userId, episodeId, where = 'end') {
+export function addEpisodeToQueue(db, userId, episodeId, where = 'end', onlyIfAbsent = false) {
   const item = episodeToQueueItem(db, episodeId);
   if (!item) return null;
-  const { items } = getQueue(db, userId);
+  const queue = getQueue(db, userId);
+  const { items } = queue;
   const existing = queueIndexOf(items, item);
+  if (existing >= 0 && onlyIfAbsent) return queue;
   if (existing >= 0) items.splice(existing, 1);
   if (where === 'front') {
     items.unshift(item);
@@ -309,6 +311,31 @@ export function getQueueEpisodes(db, userId) {
 }
 
 // ----------------------------------------------------
+// Web playback history: episodes played in the web app, newest play per
+// episode. AntennaPod puts them in its playback history.
+// ----------------------------------------------------
+
+export function getWebPlaybackHistory(db, userId, sinceMs) {
+  const sinceSeconds = Math.floor((Number(sinceMs) || 0) / 1000);
+  const rows = db.prepare(`
+    SELECT podcast_url, episode_url, MAX(guid) as guid, MAX(created_at_epoch) as played_at
+    FROM episode_actions
+    WHERE user_id = ? AND device = 'web-player' AND action IN ('play', 'pause') AND created_at_epoch >= ?
+    GROUP BY podcast_url, episode_url
+    ORDER BY played_at ASC
+  `).all(userId, sinceSeconds);
+  return {
+    timestamp: Date.now(),
+    items: rows.map(r => ({
+      podcast: r.podcast_url,
+      episode: r.episode_url,
+      guid: r.guid,
+      played_at: r.played_at * 1000
+    }))
+  };
+}
+
+// ----------------------------------------------------
 // Tags
 // ----------------------------------------------------
 
@@ -380,7 +407,7 @@ export function setPodcastTags(db, userId, podcastUrl, tags) {
 // Client routes: /api/antennapodder/queue.json and /api/antennapodder/tags.json
 // ----------------------------------------------------
 
-export function handleCompanionRoutes(db, authUser, req, res, pathname, body) {
+export function handleCompanionRoutes(db, authUser, req, res, pathname, body, query = null) {
   const method = req.method.toUpperCase();
   const sendJson = (status, data) => {
     res.writeHead(status, { 'Content-Type': 'application/json' });
@@ -416,6 +443,11 @@ export function handleCompanionRoutes(db, authUser, req, res, pathname, body) {
       sendJson(200, { timestamp: result.timestamp, count: result.items.length, dismissed: result.dismissed });
       return true;
     }
+  }
+
+  if (pathname === '/api/antennapodder/history.json' && method === 'GET') {
+    sendJson(200, getWebPlaybackHistory(db, authUser.id, query?.get('since')));
+    return true;
   }
 
   if (pathname === '/api/antennapodder/tags.json') {

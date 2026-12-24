@@ -487,14 +487,11 @@
     </div>
 
     <div class="player-right">
-      <select id="player-speed" class="speed-selector" title="Playback Speed">
-        <option value="0.75">0.75x</option>
-        <option value="1" selected>1.0x</option>
-        <option value="1.25">1.25x</option>
-        <option value="1.5">1.5x</option>
-        <option value="1.75">1.75x</option>
-        <option value="2">2.0x</option>
-      </select>
+      <div id="player-speed" class="speed-selector speed-stepper" title="Playback speed (click the value to reset to 1.00x)">
+        <button type="button" class="speed-step" data-step="-1" aria-label="Slower">&minus;</button>
+        <button type="button" class="speed-value" aria-label="Reset playback speed">1.00x</button>
+        <button type="button" class="speed-step" data-step="1" aria-label="Faster">+</button>
+      </div>
 
       <div class="volume-container">
         <button class="btn-ctrl" id="btn-volume-toggle" title="Mute/Unmute">
@@ -580,14 +577,11 @@
               </div>
 
               <div class="video-fs-controls-right">
-                <select id="video-fs-speed-select" class="speed-selector" title="Playback Speed">
-                  <option value="0.75">0.75x</option>
-                  <option value="1" selected>1.0x</option>
-                  <option value="1.25">1.25x</option>
-                  <option value="1.5">1.5x</option>
-                  <option value="1.75">1.75x</option>
-                  <option value="2">2.0x</option>
-                </select>
+                <div id="video-fs-speed-select" class="speed-selector speed-stepper" title="Playback speed (click the value to reset to 1.00x)">
+        <button type="button" class="speed-step" data-step="-1" aria-label="Slower">&minus;</button>
+        <button type="button" class="speed-value" aria-label="Reset playback speed">1.00x</button>
+        <button type="button" class="speed-step" data-step="1" aria-label="Faster">+</button>
+      </div>
 
                 <div class="volume-container">
                   <button class="btn-ctrl" id="btn-video-fs-volume-toggle" title="Mute/Unmute">

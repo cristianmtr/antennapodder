@@ -1609,6 +1609,7 @@
   function playEpisode(episode, podcast, options = {}) {
     const fromBeginning = Boolean(options.fromBeginning);
     state.playContext = options.context || null;
+    ensureEpisodeQueued(episode);
     state.activeEpisode = episode;
     state.activePodcast = podcast;
 
@@ -2267,34 +2268,51 @@
     });
   }
 
-  // Speed and Volume
-  function syncSpeedSelect(selectEl, rate) {
-    if (!selectEl) return;
-    const numRate = parseFloat(rate);
-    for (const opt of selectEl.options) {
-      if (Math.abs(parseFloat(opt.value) - numRate) < 0.01) {
-        opt.selected = true;
-        return;
-      }
-    }
-    selectEl.value = numRate.toString();
+  // Speed and Volume: plus / minus stepper in steps of 0.05
+  const SPEED_STEP = 0.05;
+  const SPEED_MIN = 0.5;
+  const SPEED_MAX = 3.0;
+
+  function clampSpeed(rate) {
+    const rounded = Math.round(parseFloat(rate) / SPEED_STEP) * SPEED_STEP;
+    return Math.min(SPEED_MAX, Math.max(SPEED_MIN, Number(rounded.toFixed(2))));
+  }
+
+  function syncSpeedSelect(stepperEl, rate) {
+    if (!stepperEl) return;
+    const value = clampSpeed(rate);
+    stepperEl.querySelector('.speed-value').textContent = `${value.toFixed(2)}x`;
+    stepperEl.querySelector('[data-step="-1"]').disabled = value <= SPEED_MIN;
+    stepperEl.querySelector('[data-step="1"]').disabled = value >= SPEED_MAX;
   }
 
   function setPlaybackRate(rate) {
-    state.playbackRate = parseFloat(rate);
+    state.playbackRate = clampSpeed(rate);
     syncSpeedSelect(el.playerSpeed, state.playbackRate);
     syncSpeedSelect(el.videoFsSpeedSelect, state.playbackRate);
     el.nativeAudio.playbackRate = state.playbackRate;
     el.nowplayingVideo.playbackRate = state.playbackRate;
   }
 
-  el.playerSpeed.addEventListener('change', (e) => setPlaybackRate(e.target.value));
-  if (el.videoFsSpeedSelect) {
-    el.videoFsSpeedSelect.addEventListener('change', (e) => {
-      setPlaybackRate(e.target.value);
-      resetFsControlsTimer();
+  function setupSpeedStepper(stepperEl, onChange) {
+    if (!stepperEl) return;
+    stepperEl.querySelectorAll('.speed-step').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        setPlaybackRate(state.playbackRate + SPEED_STEP * parseInt(btn.dataset.step, 10));
+        if (onChange) onChange();
+      });
+    });
+    stepperEl.querySelector('.speed-value').addEventListener('click', (e) => {
+      e.stopPropagation();
+      setPlaybackRate(1);
+      if (onChange) onChange();
     });
   }
+
+  setupSpeedStepper(el.playerSpeed);
+  setupSpeedStepper(el.videoFsSpeedSelect, () => resetFsControlsTimer());
+  setPlaybackRate(state.playbackRate);
 
   function updateVolumeUI() {
     el.nativeAudio.volume = state.volume;
@@ -3489,6 +3507,23 @@
       if (render || el.viewQueue.classList.contains('active')) renderQueue();
     } catch (e) {
       if (render) showToast('Failed to load queue: ' + e.message, true);
+    }
+  }
+
+  // AntennaPod shows "Continue listening" only for queued episodes, so an
+  // episode played here goes to the top of the queue when it is not queued.
+  async function ensureEpisodeQueued(episode) {
+    if (!episode || !episode.id || state.queueIds.has(episode.id)) return;
+    state.queueIds.add(episode.id);
+    try {
+      await fetch('/api/queue/add', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ episodeId: episode.id, where: 'front', onlyIfAbsent: true })
+      });
+      await loadQueue(false);
+    } catch (e) {
+      state.queueIds.delete(episode.id);
     }
   }
 
