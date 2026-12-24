@@ -905,6 +905,20 @@ body {
   white-space: nowrap;
 }
 
+.episode-notes-link {
+  cursor: pointer;
+}
+
+.episode-notes-link:hover,
+.episode-notes-link:focus-visible {
+  color: var(--theme-text);
+  text-decoration: underline;
+}
+
+.continue-card-desc {
+  font-size: 0.75rem;
+}
+
 .episode-progress-bar {
   margin-top: 0.5rem;
   width: 100%;

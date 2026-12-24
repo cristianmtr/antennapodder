@@ -672,6 +672,7 @@
         <div class="continue-card-body">
           <div class="continue-card-podcast">${escapeHtml(ep.podcast_title || 'Podcast')}</div>
           <div class="continue-card-title">${escapeHtml(ep.title)}</div>
+          ${ep.description ? `<div class="episode-desc-snippet continue-card-desc">${cleanSnippet(ep.description)}</div>` : ''}
           <div class="continue-progress-bar">
             <div class="continue-progress-fill" style="width: ${progressPercent}%;"></div>
           </div>
@@ -682,15 +683,14 @@
         </div>
       `;
 
-      card.addEventListener('click', () => {
-        const podcastObj = {
-          id: ep.podcast_id,
-          title: ep.podcast_title,
-          url: ep.podcast_url,
-          image_url: ep.podcast_image_url
-        };
-        playEpisode(ep, podcastObj);
-      });
+      const podcastObj = {
+        id: ep.podcast_id,
+        title: ep.podcast_title,
+        url: ep.podcast_url,
+        image_url: ep.podcast_image_url
+      };
+      card.addEventListener('click', () => playEpisode(ep, podcastObj));
+      bindShowNotesOpener(card.querySelector('.episode-desc-snippet'), ep, podcastObj, episodes);
 
       el.continueGrid.appendChild(card);
     });
@@ -1221,6 +1221,10 @@
         }
       });
 
+      if (!state.multiSelectMode) {
+        bindShowNotesOpener(item.querySelector('.episode-desc-snippet'), ep, state.currentPodcast, state.currentEpisodes);
+      }
+
       // Episode info button click
       const infoBtn = item.querySelector('.btn-episode-info');
       if (infoBtn) {
@@ -1563,6 +1567,25 @@
     if (el.modalEpisodeDetails) {
       el.modalEpisodeDetails.classList.add('active');
     }
+  }
+
+  function bindShowNotesOpener(element, ep, podcast, episodes) {
+    if (!element) return;
+    element.classList.add('episode-notes-link');
+    element.setAttribute('role', 'button');
+    element.tabIndex = 0;
+    element.title = 'Show notes';
+    const open = (e) => {
+      e.stopPropagation();
+      showEpisodeDetailsModal(ep, podcast, episodes);
+    };
+    element.addEventListener('click', open);
+    element.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        open(e);
+      }
+    });
   }
 
   function updateEpisodeDetailPlayBtn(ep) {
@@ -3597,6 +3620,7 @@
             <span>${formatTime(ep.duration || ep.total_duration)}</span>
           </div>
           <div class="episode-title">${escapeHtml(ep.title)}</div>
+          <div class="episode-desc-snippet">${cleanSnippet(ep.description)}</div>
           ${(ep.podcast_tags || []).length ? `<div class="podcast-card-tags">${ep.podcast_tags.map(t => `<span class="tag-pill">${escapeHtml(t)}</span>`).join('')}</div>` : ''}
           ${progressPercent > 0 ? `<div class="episode-progress-bar"><div class="episode-progress-fill" style="width: ${progressPercent}%;"></div></div>` : ''}
         </div>
@@ -3624,6 +3648,7 @@
           playQueueEpisode(ep);
         }
       });
+      bindShowNotesOpener(item.querySelector('.episode-desc-snippet'), ep, queuePodcastOf(ep), state.queue);
       item.querySelector('.btn-queue-top').addEventListener('click', () => queueAction('move', ep.id, { toIndex: 0 }));
       item.querySelector('.btn-queue-up').addEventListener('click', () => queueAction('move', ep.id, { toIndex: index - 1 }));
       item.querySelector('.btn-queue-down').addEventListener('click', () => queueAction('move', ep.id, { toIndex: index + 1 }));
@@ -3743,6 +3768,7 @@
         }
         renderInbox();
       });
+      bindShowNotesOpener(item.querySelector('.episode-desc-snippet'), ep, queuePodcastOf(ep), state.inbox);
       item.querySelector('.btn-inbox-queue').addEventListener('click', () => queueAction('add', ep.id));
       item.querySelector('.btn-inbox-remove').addEventListener('click', () => removeFromInbox([ep.id]));
       el.inboxList.appendChild(item);
@@ -3874,6 +3900,7 @@
         renderSearchResults();
       });
       item.querySelector('.btn-episode-info').addEventListener('click', () => showEpisodeDetailsModal(ep, queuePodcastOf(ep), episodes));
+      bindShowNotesOpener(item.querySelector('.episode-desc-snippet'), ep, queuePodcastOf(ep), episodes);
       item.querySelector('.btn-search-queue').addEventListener('click', () => queueAction(inQueue ? 'remove' : 'add', ep.id));
       el.searchResults.appendChild(item);
     });
