@@ -147,7 +147,7 @@ function queueIndexOf(items, item) {
   return items.findIndex(i => i.episode === item.episode);
 }
 
-export function addEpisodeToQueue(db, userId, episodeId, where = 'end', onlyIfAbsent = false) {
+export function addEpisodeToQueue(db, userId, episodeId, where = 'front', onlyIfAbsent = false) {
   const item = episodeToQueueItem(db, episodeId);
   if (!item) return null;
   const queue = getQueue(db, userId);

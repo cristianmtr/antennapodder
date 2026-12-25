@@ -1278,7 +1278,7 @@
     menu.className = 'episode-overflow-menu';
     const queueActions = state.queueIds.has(ep.id)
       ? [['Remove from queue', () => queueAction('remove', ep.id)]]
-      : [['Add to queue', () => queueAction('add', ep.id)], ['Play next (top of queue)', () => queueAction('add', ep.id, { where: 'front' })]];
+      : [['Add to queue', () => queueAction('add', ep.id)]];
     queueActions.forEach(([label, action]) => {
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -3563,7 +3563,7 @@
       if (state.currentPodcast && el.viewPodcast.classList.contains('active')) renderEpisodesList();
       if (el.viewInbox.classList.contains('active')) loadInbox();
       if (el.viewSearch.classList.contains('active')) renderSearchResults();
-      if (action === 'add') showToast(extra.where === 'front' ? 'Added to the top of the queue' : 'Added to the queue');
+      if (action === 'add') showToast('Added to the top of the queue');
       if (action === 'remove') showToast('Removed from the queue');
     } catch (e) {
       showToast('Queue update failed: ' + e.message, true);

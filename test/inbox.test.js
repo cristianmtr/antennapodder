@@ -73,3 +73,19 @@ test('Web playback history lists web player plays, not mark-as-played', async ()
   assert.deepEqual(getQueue(db, user.id).items.map(i => i.episode), ['https://cdn.example.com/h1.mp3', 'https://cdn.example.com/h2.mp3'], 'onlyIfAbsent does not move a queued episode');
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('Adding to the queue puts the episode at the top', async () => {
+  const { addEpisodeToQueue, getQueue, replaceQueue } = await import('../src/companion-sync.js');
+  const dir = path.join(process.cwd(), 'data-test-inbox-4');
+  fs.rmSync(dir, { recursive: true, force: true });
+  const db = getDatabase(dir);
+  const user = getUserByUsername(db, 'admin');
+  const podcastId = upsertPodcast(db, { url: FEED, title: 'Show' });
+  const ids = [1, 2, 3].map(n => upsertEpisode(db, podcastId, { guid: `t${n}`, title: `T ${n}`, enclosureUrl: `https://cdn.example.com/t${n}.mp3` }));
+  replaceQueue(db, user.id, [{ podcast: FEED, episode: 'https://cdn.example.com/t1.mp3', guid: 't1' }]);
+  addEpisodeToQueue(db, user.id, ids[1]);
+  addEpisodeToQueue(db, user.id, ids[2]);
+  assert.deepEqual(getQueue(db, user.id).items.map(i => i.episode),
+    ['https://cdn.example.com/t3.mp3', 'https://cdn.example.com/t2.mp3', 'https://cdn.example.com/t1.mp3']);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
