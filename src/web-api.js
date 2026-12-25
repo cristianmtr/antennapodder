@@ -1,3 +1,16 @@
+import fs from 'node:fs';
+import {
+  listBookmarks,
+  createWebBookmark,
+  updateBookmarkNote,
+  deleteBookmarks,
+  processBookmark,
+  getClip,
+  exportBookmarksZip,
+  getBookmarkConfig,
+  isPending
+} from './bookmarks.js';
+
 import {
   getUserByUsername,
   verifyPassword,
@@ -198,6 +211,95 @@ export async function handleWebRoutes(db, req, res, pathname, query, body) {
       return true;
     }
     sendJson(200, { success: true, timestamp: result.timestamp });
+    return true;
+  }
+
+  // ----------------------------------------------------
+  // Bookmarks: /api/bookmarks (synced with AntennaPod)
+  // ----------------------------------------------------
+  if (pathname === '/api/bookmarks' && method === 'GET') {
+    const config = getBookmarkConfig();
+    const bookmarks = listBookmarks(db, authUser.id).map(b => ({ ...b, pending: isPending({ ...b, status: b.ready ? 'ready' : 'processing' }, config) }));
+    sendJson(200, {
+      bookmarks,
+      karakeepUrl: config.karakeepUrl || null,
+      transcription: Boolean(config.openAiKey),
+      karakeep: Boolean(config.karakeepUrl && config.karakeepKey),
+      clipBeforeSecs: config.clipBeforeSecs,
+      clipAfterSecs: config.clipAfterSecs
+    });
+    return true;
+  }
+
+  if (pathname === '/api/bookmarks' && method === 'POST') {
+    const episodeId = parseInt(body?.episodeId, 10);
+    const position = Number(body?.position);
+    if (!Number.isInteger(episodeId) || !Number.isFinite(position)) {
+      sendError(400, 'episodeId and position are required');
+      return true;
+    }
+    const bookmark = createWebBookmark(db, authUser.id, episodeId, position * 1000, body?.note);
+    if (!bookmark) {
+      sendError(404, 'Episode not found');
+      return true;
+    }
+    processBookmark(db, bookmark.uid);
+    sendJson(200, { uid: bookmark.uid });
+    return true;
+  }
+
+  if (pathname === '/api/bookmarks/delete' && method === 'POST') {
+    const uids = Array.isArray(body?.uids) ? body.uids.map(String) : [];
+    sendJson(200, { count: deleteBookmarks(db, authUser.id, uids) });
+    return true;
+  }
+
+  if (pathname === '/api/bookmarks/retry' && method === 'POST') {
+    const uids = Array.isArray(body?.uids) ? body.uids.map(String) : [];
+    const own = new Set(listBookmarks(db, authUser.id).map(b => b.uid));
+    const targets = uids.filter(u => own.has(u));
+    await Promise.all(targets.map(uid => processBookmark(db, uid)));
+    sendJson(200, { count: targets.length });
+    return true;
+  }
+
+  if (pathname === '/api/bookmarks/export.zip' && method === 'GET') {
+    const uids = query.get('uids') ? query.get('uids').split(',').filter(Boolean) : null;
+    const zip = exportBookmarksZip(db, authUser.id, uids);
+    const date = new Date().toISOString().slice(0, 10);
+    res.writeHead(200, {
+      'Content-Type': 'application/zip',
+      'Content-Disposition': `attachment; filename="antennapod-bookmarks-${date}.zip"`,
+      'Content-Length': zip.length
+    });
+    res.end(zip);
+    return true;
+  }
+
+  const bookmarkClipMatch = pathname.match(/^\/api\/bookmarks\/([\w-]+)\/clip$/);
+  if (bookmarkClipMatch && method === 'GET') {
+    const clip = getClip(db, authUser.id, bookmarkClipMatch[1]);
+    if (!clip) {
+      sendError(404, 'No clip');
+      return true;
+    }
+    res.writeHead(200, { 'Content-Type': clip.mime, 'Content-Length': fs.statSync(clip.file).size, 'Cache-Control': 'no-cache' });
+    fs.createReadStream(clip.file).pipe(res);
+    return true;
+  }
+
+  const bookmarkMatch = pathname.match(/^\/api\/bookmarks\/([\w-]+)$/);
+  if (bookmarkMatch && method === 'PUT') {
+    const updated = updateBookmarkNote(db, authUser.id, bookmarkMatch[1], body?.note);
+    if (!updated) {
+      sendError(404, 'Bookmark not found');
+      return true;
+    }
+    sendJson(200, { success: true });
+    return true;
+  }
+  if (bookmarkMatch && method === 'DELETE') {
+    sendJson(200, { count: deleteBookmarks(db, authUser.id, [bookmarkMatch[1]]) });
     return true;
   }
 

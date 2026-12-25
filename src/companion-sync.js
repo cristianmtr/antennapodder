@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import { getBookmarkChanges, uploadBookmarksFromClient, saveClipFromClient, getClip } from './bookmarks.js';
+
 // Queue and tag sync. The gPodder protocol has no queue and no tags, so
 // AntennaPod clients that know this server use the /api/antennapodder/ routes.
 // Both the queue and the tag map are stored whole per user, with a server
@@ -408,6 +411,7 @@ export function setPodcastTags(db, userId, podcastUrl, tags) {
 // ----------------------------------------------------
 
 export function handleCompanionRoutes(db, authUser, req, res, pathname, body, query = null) {
+  if (handleBookmarkSyncRoutes(db, authUser, req, res, pathname, body, query)) return true;
   const method = req.method.toUpperCase();
   const sendJson = (status, data) => {
     res.writeHead(status, { 'Content-Type': 'application/json' });
@@ -465,5 +469,47 @@ export function handleCompanionRoutes(db, authUser, req, res, pathname, body, qu
     }
   }
 
+  return false;
+}
+
+// Bookmark sync: /api/antennapodder/bookmarks.json and /api/antennapodder/bookmark-clip?uid=
+function handleBookmarkSyncRoutes(db, authUser, req, res, pathname, body, query) {
+  const method = req.method.toUpperCase();
+  const sendJson = (status, data) => {
+    res.writeHead(status, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(data));
+  };
+  if (pathname === '/api/antennapodder/bookmarks.json') {
+    if (method === 'GET') {
+      sendJson(200, getBookmarkChanges(db, authUser.id, query?.get('since')));
+      return true;
+    }
+    if (method === 'PUT' || method === 'POST') {
+      if (!body || typeof body !== 'object' || !Array.isArray(body.bookmarks)) {
+        sendJson(400, { error: 'bookmarks must be an array' });
+        return true;
+      }
+      sendJson(200, uploadBookmarksFromClient(db, authUser.id, body));
+      return true;
+    }
+  }
+  if (pathname === '/api/antennapodder/bookmark-clip') {
+    const uid = query?.get('uid') || '';
+    if (method === 'GET') {
+      const clip = getClip(db, authUser.id, uid);
+      if (!clip) {
+        sendJson(404, { error: 'No clip' });
+        return true;
+      }
+      res.writeHead(200, { 'Content-Type': clip.mime, 'Content-Length': fs.statSync(clip.file).size });
+      fs.createReadStream(clip.file).pipe(res);
+      return true;
+    }
+    if (method === 'PUT' || method === 'POST') {
+      const result = saveClipFromClient(db, authUser.id, uid, body);
+      sendJson(result ? 200 : 400, result || { error: 'Invalid clip' });
+      return true;
+    }
+  }
   return false;
 }

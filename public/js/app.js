@@ -6,6 +6,7 @@
   // Application State
   const state = {
     user: null,
+    bookmarks: { items: [], selected: new Set(), karakeepUrl: null, transcription: false, karakeep: false },
     config: {
       skip_forward_sec: 30,
       skip_back_sec: 10,
@@ -76,6 +77,23 @@
     inboxSubtitle: document.getElementById('inbox-subtitle'),
     inboxTagFilter: document.getElementById('inbox-tag-filter'),
     inboxList: document.getElementById('inbox-list'),
+    viewBookmarks: document.getElementById('view-bookmarks'),
+    btnNavBookmarks: document.getElementById('btn-nav-bookmarks'),
+    bookmarksList: document.getElementById('bookmarks-list'),
+    bookmarksEmpty: document.getElementById('bookmarks-empty'),
+    bookmarksSubtitle: document.getElementById('bookmarks-subtitle'),
+    btnBookmarksRetry: document.getElementById('btn-bookmarks-retry'),
+    btnBookmarksDelete: document.getElementById('btn-bookmarks-delete'),
+    btnBookmarksExport: document.getElementById('btn-bookmarks-export'),
+    labelBookmarksRetry: document.getElementById('label-bookmarks-retry'),
+    labelBookmarksDelete: document.getElementById('label-bookmarks-delete'),
+    labelBookmarksExport: document.getElementById('label-bookmarks-export'),
+    btnPlayerBookmark: document.getElementById('btn-player-bookmark'),
+    modalBookmarkNote: document.getElementById('modal-bookmark-note'),
+    bookmarkNoteTitle: document.getElementById('bookmark-note-title'),
+    formBookmarkNote: document.getElementById('form-bookmark-note'),
+    inputBookmarkNote: document.getElementById('input-bookmark-note'),
+    btnCloseBookmarkNote: document.getElementById('btn-close-bookmark-note'),
     inboxEmpty: document.getElementById('inbox-empty'),
     inboxEmptyTitle: document.getElementById('inbox-empty-title'),
     inboxEmptyDesc: document.getElementById('inbox-empty-desc'),
@@ -473,6 +491,7 @@
       else if (viewName === 'queue') targetHash = '#/queue';
       else if (viewName === 'inbox') targetHash = '#/inbox';
       else if (viewName === 'search') targetHash = '#/search';
+      else if (viewName === 'bookmarks') targetHash = '#/bookmarks';
       else if (viewName === 'podcast' && state.currentPodcast) targetHash = `#/podcast/${state.currentPodcast.id}`;
 
       if (window.location.hash === targetHash) {
@@ -489,6 +508,8 @@
     el.viewQueue.classList.remove('active');
     el.viewInbox.classList.remove('active');
     el.viewSearch.classList.remove('active');
+    el.viewBookmarks.classList.remove('active');
+    stopClip();
 
     if (viewName !== 'podcast' && state.multiSelectMode) {
       setMultiSelectMode(false);
@@ -508,6 +529,9 @@
     } else if (viewName === 'inbox') {
       el.viewInbox.classList.add('active');
       loadInbox();
+    } else if (viewName === 'bookmarks') {
+      el.viewBookmarks.classList.add('active');
+      loadBookmarks();
     } else if (viewName === 'search') {
       el.viewSearch.classList.add('active');
       renderSearchFields();
@@ -539,6 +563,10 @@
     }
     if (hash === '#/search') {
       switchView('search', false);
+      return;
+    }
+    if (hash === '#/bookmarks') {
+      switchView('bookmarks', false);
       return;
     }
     switchView('library', false);
@@ -3021,6 +3049,7 @@
   el.btnNavSettings.addEventListener('click', () => switchView('settings'));
   el.btnNavQueue.addEventListener('click', () => switchView('queue'));
   el.btnNavInbox.addEventListener('click', () => switchView('inbox'));
+  el.btnNavBookmarks.addEventListener('click', () => switchView('bookmarks'));
   el.btnNavSearch.addEventListener('click', () => switchView('search'));
   let searchDebounce = null;
   el.librarySearchInput.addEventListener('input', () => {
@@ -3774,6 +3803,284 @@
       el.inboxList.appendChild(item);
     });
   }
+
+
+  // ----------------------------------------------------
+  // Bookmarks (synced with AntennaPod; clips, transcripts and Karakeep as in the app)
+  // ----------------------------------------------------
+  let clipAudio = null;
+  let clipPlayingUid = null;
+  let bookmarkNoteSubmit = null;
+  let bookmarksRefreshTimer = null;
+
+  function formatPositionMs(ms) {
+    const s = Math.floor((ms || 0) / 1000);
+    return `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+  }
+
+  function stopClip() {
+    if (clipAudio) {
+      clipAudio.pause();
+      clipAudio = null;
+    }
+    clipPlayingUid = null;
+  }
+
+  function openBookmarkNoteModal(title, note, onSubmit) {
+    el.bookmarkNoteTitle.textContent = title;
+    el.inputBookmarkNote.value = note || '';
+    bookmarkNoteSubmit = onSubmit;
+    el.modalBookmarkNote.classList.add('active');
+    setTimeout(() => el.inputBookmarkNote.focus(), 0);
+  }
+
+  function closeBookmarkNoteModal() {
+    el.modalBookmarkNote.classList.remove('active');
+    bookmarkNoteSubmit = null;
+  }
+
+  function addBookmarkAtCurrentPosition() {
+    const ep = state.activeEpisode;
+    if (!ep) return;
+    const media = getActiveMediaElement();
+    const position = media.currentTime || 0;
+    openBookmarkNoteModal(`Add bookmark at ${formatPositionMs(position * 1000)}`, '', async (note) => {
+      try {
+        const res = await fetch('/api/bookmarks', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ episodeId: ep.id, position, note })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || res.statusText);
+        showToast('Bookmark saved. The clip and transcript follow in a moment.');
+        if (el.viewBookmarks.classList.contains('active')) loadBookmarks();
+      } catch (e) {
+        showToast('Could not save the bookmark: ' + e.message, true);
+      }
+    });
+  }
+
+  async function loadBookmarks() {
+    try {
+      const res = await fetch('/api/bookmarks');
+      if (res.status === 401) {
+        el.modalLogin.classList.add('active');
+        return;
+      }
+      const data = await res.json();
+      state.bookmarks.items = data.bookmarks || [];
+      state.bookmarks.karakeepUrl = data.karakeepUrl;
+      state.bookmarks.transcription = data.transcription;
+      state.bookmarks.karakeep = data.karakeep;
+      const uids = new Set(state.bookmarks.items.map(b => b.uid));
+      state.bookmarks.selected = new Set([...state.bookmarks.selected].filter(u => uids.has(u)));
+      renderBookmarks();
+      clearTimeout(bookmarksRefreshTimer);
+      if (state.bookmarks.items.some(b => !b.ready) && el.viewBookmarks.classList.contains('active')) {
+        bookmarksRefreshTimer = setTimeout(loadBookmarks, 4000);
+      }
+    } catch (e) {
+      showToast('Failed to load bookmarks: ' + e.message, true);
+    }
+  }
+
+  function bookmarkStatus(b) {
+    if (!b.ready) return '<span class="bookmark-status">Processing…</span>';
+    const parts = [];
+    if (!b.has_clip) parts.push('No clip');
+    if (!b.transcript && state.bookmarks.transcription) parts.push('Not sent to OpenAI');
+    else if (b.transcript && !b.karakeep_id && state.bookmarks.karakeep) parts.push('Not sent to Karakeep');
+    let html = parts.map(p => `<span class="bookmark-status">${escapeHtml(p)}</span>`).join('');
+    if (b.error) html += `<span class="bookmark-status bookmark-status-error" title="${escapeHtml(b.error)}">Error</span>`;
+    return html;
+  }
+
+  function renderBookmarksHeader() {
+    const { items, selected } = state.bookmarks;
+    const count = selected.size;
+    el.bookmarksSubtitle.textContent = count
+      ? `${count} of ${items.length} selected`
+      : `${items.length} ${items.length === 1 ? 'bookmark' : 'bookmarks'}`;
+    el.btnBookmarksDelete.style.display = count ? 'inline-flex' : 'none';
+    el.labelBookmarksDelete.textContent = `Delete ${count}`;
+    const pendingSelected = items.filter(b => selected.has(b.uid) && b.pending && b.ready);
+    const pendingAll = items.filter(b => b.pending && b.ready);
+    const retryTargets = count ? pendingSelected : pendingAll;
+    el.btnBookmarksRetry.style.display = retryTargets.length ? 'inline-flex' : 'none';
+    el.labelBookmarksRetry.textContent = `Retry ${retryTargets.length}`;
+    el.btnBookmarksExport.style.display = items.length ? 'inline-flex' : 'none';
+    el.labelBookmarksExport.textContent = count ? `Export ${count}` : 'Export ZIP';
+  }
+
+  function renderBookmarks() {
+    const { items, selected } = state.bookmarks;
+    renderBookmarksHeader();
+    el.bookmarksList.innerHTML = '';
+    el.bookmarksEmpty.style.display = items.length ? 'none' : 'block';
+    items.forEach(b => {
+      const item = document.createElement('div');
+      item.className = `episode-item queue-item bookmark-item ${selected.has(b.uid) ? 'selected' : ''}`;
+      const created = new Date(b.created_at).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+      const isPlayingClip = clipPlayingUid === b.uid;
+      item.innerHTML = `
+        <div class="episode-select-wrapper">
+          <input type="checkbox" class="episode-select-checkbox" ${selected.has(b.uid) ? 'checked' : ''} aria-label="Select bookmark">
+        </div>
+        ${b.image_url ? `<img class="queue-item-art" src="${escapeHtml(b.image_url)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">` : '<div class="queue-item-art"></div>'}
+        <div class="episode-content">
+          <div class="episode-meta">
+            ${b.podcast_id ? `<a href="#/podcast/${b.podcast_id}" class="queue-item-podcast">${escapeHtml(b.podcast_title || '')}</a>` : `<span>${escapeHtml(b.podcast_title || '')}</span>`}
+            <span>&bull;</span>
+            <span class="bookmark-position">${formatPositionMs(b.position)}</span>
+            <span>&bull;</span>
+            <span>${created}</span>
+            ${b.origin === 'phone' ? '<span class="episode-queue-badge">Phone</span>' : ''}
+            ${bookmarkStatus(b)}
+          </div>
+          <div class="episode-title">${escapeHtml(b.episode_title || '')}</div>
+          ${b.note ? `<div class="bookmark-note">${escapeHtml(b.note)}</div>` : ''}
+          ${b.transcript ? `<div class="bookmark-transcript" title="Click to show the whole transcript">${escapeHtml(b.transcript)}</div>` : ''}
+        </div>
+        <div class="episode-actions">
+          ${b.has_clip ? `<button class="btn-icon btn-bookmark-clip" title="${isPlayingClip ? 'Stop clip' : 'Play clip'}">${isPlayingClip
+            ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12"></rect></svg>'
+            : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18v-6a9 9 0 0 1 18 0v6"></path><path d="M21 19a2 2 0 0 1-2 2h-1v-6h3zM3 19a2 2 0 0 0 2 2h1v-6H3z"></path></svg>'}</button>` : ''}
+          ${b.episode_id ? '<button class="btn-icon btn-bookmark-play" title="Play episode from here"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg></button>' : ''}
+          <button class="btn-icon btn-bookmark-edit" title="Edit note"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg></button>
+          ${b.karakeep_id && state.bookmarks.karakeepUrl ? `<a class="btn-icon" href="${escapeHtml(state.bookmarks.karakeepUrl)}/dashboard/preview/${encodeURIComponent(b.karakeep_id)}" target="_blank" rel="noopener noreferrer" title="Open in Karakeep"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg></a>` : ''}
+          ${b.pending && b.ready ? '<button class="btn-icon btn-bookmark-retry" title="Send to OpenAI and Karakeep again"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg></button>' : ''}
+          <button class="btn-icon btn-bookmark-delete" title="Delete bookmark"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6M14 11v6"></path><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path></svg></button>
+        </div>
+      `;
+      item.querySelector('.episode-select-checkbox').addEventListener('change', (e) => {
+        if (e.target.checked) state.bookmarks.selected.add(b.uid);
+        else state.bookmarks.selected.delete(b.uid);
+        item.classList.toggle('selected', e.target.checked);
+        renderBookmarksHeader();
+      });
+      const transcript = item.querySelector('.bookmark-transcript');
+      if (transcript) transcript.addEventListener('click', () => transcript.classList.toggle('expanded'));
+      const clipBtn = item.querySelector('.btn-bookmark-clip');
+      if (clipBtn) clipBtn.addEventListener('click', () => toggleClip(b));
+      const playBtn = item.querySelector('.btn-bookmark-play');
+      if (playBtn) playBtn.addEventListener('click', () => playFromBookmark(b));
+      item.querySelector('.btn-bookmark-edit').addEventListener('click', () => {
+        openBookmarkNoteModal('Edit note', b.note, async (note) => {
+          await bookmarkRequest(`/api/bookmarks/${encodeURIComponent(b.uid)}`, 'PUT', { note }, 'Note saved');
+        });
+      });
+      const retryBtn = item.querySelector('.btn-bookmark-retry');
+      if (retryBtn) retryBtn.addEventListener('click', () => retryBookmarks([b.uid]));
+      item.querySelector('.btn-bookmark-delete').addEventListener('click', () => {
+        if (confirm('Delete this bookmark? It is also deleted in AntennaPod on the next sync. The Karakeep entry stays.')) {
+          bookmarkRequest(`/api/bookmarks/${encodeURIComponent(b.uid)}`, 'DELETE', null, 'Bookmark deleted');
+        }
+      });
+      el.bookmarksList.appendChild(item);
+    });
+  }
+
+  async function bookmarkRequest(url, method, body, successMessage) {
+    try {
+      const res = await fetch(url, {
+        method,
+        headers: body ? { 'Content-Type': 'application/json' } : {},
+        body: body ? JSON.stringify(body) : undefined
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || res.statusText);
+      if (successMessage) showToast(successMessage);
+      await loadBookmarks();
+      return data;
+    } catch (e) {
+      showToast('Bookmark update failed: ' + e.message, true);
+      return null;
+    }
+  }
+
+  async function retryBookmarks(uids) {
+    if (!state.bookmarks.transcription && !state.bookmarks.karakeep) {
+      showToast('Set OPENAI_API_KEY, KARAKEEP_URL and KARAKEEP_API_KEY on the server to send bookmarks.', true);
+      return;
+    }
+    showToast(`Sending ${uids.length} ${uids.length === 1 ? 'bookmark' : 'bookmarks'}…`);
+    await bookmarkRequest('/api/bookmarks/retry', 'POST', { uids }, null);
+    const stillPending = state.bookmarks.items.filter(b => uids.includes(b.uid) && b.pending);
+    showToast(stillPending.length ? `${stillPending.length} could not be sent. Hover "Error" for the reason.` : 'Done', stillPending.length > 0);
+  }
+
+  function toggleClip(b) {
+    if (clipPlayingUid === b.uid) {
+      stopClip();
+      renderBookmarks();
+      return;
+    }
+    stopClip();
+    if (state.isPlaying) togglePlayPause();
+    clipAudio = new Audio(`/api/bookmarks/${encodeURIComponent(b.uid)}/clip`);
+    clipPlayingUid = b.uid;
+    clipAudio.addEventListener('ended', () => {
+      stopClip();
+      renderBookmarks();
+    });
+    clipAudio.play().catch(e => {
+      showToast('Could not play the clip: ' + e.message, true);
+      stopClip();
+      renderBookmarks();
+    });
+    renderBookmarks();
+  }
+
+  async function playFromBookmark(b) {
+    try {
+      const res = await fetch(`/api/episodes/${b.episode_id}`);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || res.statusText);
+      const ep = data.episode;
+      stopClip();
+      ep.position = b.position / 1000;
+      ep.is_played = 0;
+      if (state.activeEpisode && state.activeEpisode.id === ep.id) {
+        const media = getActiveMediaElement();
+        media.currentTime = ep.position;
+        if (!state.isPlaying) togglePlayPause();
+      } else {
+        playEpisode(ep, { id: ep.podcast_id, title: ep.podcast_title, image_url: ep.podcast_image_url, url: ep.podcast_url });
+      }
+      renderBookmarks();
+    } catch (e) {
+      showToast('Could not play the episode: ' + e.message, true);
+    }
+  }
+
+  el.btnPlayerBookmark.addEventListener('click', addBookmarkAtCurrentPosition);
+  el.btnCloseBookmarkNote.addEventListener('click', closeBookmarkNoteModal);
+  el.formBookmarkNote.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const submit = bookmarkNoteSubmit;
+    const note = el.inputBookmarkNote.value.trim();
+    closeBookmarkNoteModal();
+    if (submit) await submit(note);
+  });
+  el.inputBookmarkNote.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) el.formBookmarkNote.requestSubmit();
+  });
+  el.btnBookmarksExport.addEventListener('click', () => {
+    const selected = [...state.bookmarks.selected];
+    window.location.href = '/api/bookmarks/export.zip' + (selected.length ? `?uids=${selected.map(encodeURIComponent).join(',')}` : '');
+  });
+  el.btnBookmarksDelete.addEventListener('click', async () => {
+    const uids = [...state.bookmarks.selected];
+    if (!uids.length || !confirm(`Delete ${uids.length} ${uids.length === 1 ? 'bookmark' : 'bookmarks'}? They are also deleted in AntennaPod on the next sync.`)) return;
+    state.bookmarks.selected.clear();
+    await bookmarkRequest('/api/bookmarks/delete', 'POST', { uids }, `Deleted ${uids.length} ${uids.length === 1 ? 'bookmark' : 'bookmarks'}`);
+  });
+  el.btnBookmarksRetry.addEventListener('click', () => {
+    const { items, selected } = state.bookmarks;
+    const targets = items.filter(b => (selected.size ? selected.has(b.uid) : true) && b.pending && b.ready).map(b => b.uid);
+    if (targets.length) retryBookmarks(targets);
+  });
 
   // ----------------------------------------------------
   // Library search (same rules as the AntennaPod app)

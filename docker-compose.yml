@@ -11,6 +11,10 @@ services:
       - DATA_DIR=/data
       - ANTENNAPODDER_USER=admin
       - ANTENNAPODDER_PASS=admin
+      # Optional: transcribe bookmark clips and save them to Karakeep
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - KARAKEEP_URL=${KARAKEEP_URL:-}
+      - KARAKEEP_API_KEY=${KARAKEEP_API_KEY:-}
     volumes:
       - antennapodder_data:/data
 

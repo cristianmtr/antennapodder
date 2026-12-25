@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>AntennaPodder</title>
-  <link rel="stylesheet" href="/css/app.css?v=11">
+  <link rel="stylesheet" href="/css/app.css?v=12">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23cba6f7'><path d='M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 14.5v-9l6 4.5-6 4.5z'/></svg>">
 </head>
 <body>
@@ -44,6 +44,11 @@
       <button class="btn btn-secondary" id="btn-nav-queue" title="Queue">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line><line x1="8" y1="18" x2="21" y2="18"></line><line x1="3" y1="6" x2="3.01" y2="6"></line><line x1="3" y1="12" x2="3.01" y2="12"></line><line x1="3" y1="18" x2="3.01" y2="18"></line></svg>
         <span>Queue</span>
+      </button>
+
+      <button class="btn btn-secondary" id="btn-nav-bookmarks" title="Bookmarks">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path></svg>
+        <span>Bookmarks</span>
       </button>
 
       <button class="btn btn-primary" id="btn-open-add" title="Add Podcast">
@@ -298,6 +303,32 @@
       </div>
     </section>
 
+    <!-- View: Bookmarks -->
+    <section id="view-bookmarks" class="view-panel">
+      <div class="view-header">
+        <div>
+          <h1 class="view-title">Bookmarks</h1>
+          <div id="bookmarks-subtitle" class="queue-subtitle"></div>
+        </div>
+        <div class="bookmarks-header-actions">
+          <button class="btn btn-secondary" id="btn-bookmarks-retry" title="Send to OpenAI and Karakeep again" style="display: none;">
+            <span id="label-bookmarks-retry">Retry</span>
+          </button>
+          <button class="btn btn-secondary" id="btn-bookmarks-delete" title="Delete the selected bookmarks" style="display: none;">
+            <span id="label-bookmarks-delete">Delete</span>
+          </button>
+          <button class="btn btn-secondary" id="btn-bookmarks-export" title="Export bookmarks and clips as a ZIP file">
+            <span id="label-bookmarks-export">Export ZIP</span>
+          </button>
+        </div>
+      </div>
+      <div id="bookmarks-list" class="episodes-list"></div>
+      <div id="bookmarks-empty" class="empty-state" style="display: none;">
+        <h3>No bookmarks yet</h3>
+        <p>Click the bookmark button in the player to save the current position with a note. Bookmarks from AntennaPod on your phone appear here after it syncs.</p>
+      </div>
+    </section>
+
     <!-- View: Settings -->
     <section id="view-settings" class="view-panel">
       <div class="view-header">
@@ -509,6 +540,10 @@
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"></path></svg>
       </button>
 
+      <button class="btn-ctrl" id="btn-player-bookmark" title="Add a bookmark at the current position">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path></svg>
+      </button>
+
       <button class="btn-ctrl" id="btn-expand-nowplaying" title="Now Playing Details">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" y1="3" x2="14" y2="10"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>
       </button>
@@ -693,6 +728,27 @@
     </div>
   </div>
 
+  <!-- Modal: Bookmark note -->
+  <div id="modal-bookmark-note" class="modal-overlay">
+    <div class="modal-card" style="max-width: 480px;">
+      <div class="modal-header">
+        <div class="modal-title" id="bookmark-note-title">Add bookmark</div>
+        <button class="btn-icon" id="btn-close-bookmark-note" title="Close">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <form id="form-bookmark-note">
+          <div class="form-group">
+            <label class="form-label" for="input-bookmark-note">Note (optional)</label>
+            <textarea id="input-bookmark-note" class="form-input" rows="3" placeholder="What is this moment about?"></textarea>
+          </div>
+          <button type="submit" class="btn btn-primary" id="btn-save-bookmark-note">Save</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
   <!-- Modal: Add Podcast Feed -->
   <div id="modal-add-podcast" class="modal-overlay">
     <div class="modal-card">
@@ -776,6 +832,6 @@
   <!-- Toast Notification Container -->
   <div id="toast-container" class="toast-container"></div>
 
-  <script src="/js/app.js?v=20"></script>
+  <script src="/js/app.js?v=21"></script>
 </body>
 </html>

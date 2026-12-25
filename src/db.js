@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { decodeHtmlEntities } from './feed-parser.js';
 import { initCompanionTables } from './companion-sync.js';
+import { initBookmarkTables } from './bookmarks.js';
 
 let dbInstance = null;
 
@@ -164,6 +165,7 @@ export function getDatabase(dataDir = null) {
   `);
 
   initCompanionTables(db);
+  initBookmarkTables(db, targetDir);
 
   // Migrations for favorites & episode metadata
   try {

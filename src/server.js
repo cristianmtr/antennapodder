@@ -6,6 +6,7 @@ import { getDatabase, getUserSubscriptionUrls, upsertPodcast, upsertEpisode } fr
 import { fetchAndParseFeed } from './feed-parser.js';
 import { handleGpodderRoutes } from './gpodder.js';
 import { handleWebRoutes } from './web-api.js';
+import { resumeProcessing } from './bookmarks.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -37,7 +38,7 @@ async function parseRequestBody(req) {
     req.on('data', (chunk) => {
       rawData += chunk;
       // Safeguard max body size (10MB)
-      if (rawData.length > 10 * 1024 * 1024) {
+      if (rawData.length > 30 * 1024 * 1024) {
         req.destroy();
       }
     });
@@ -209,6 +210,8 @@ async function refreshAllSubscribedFeeds() {
 const REFRESH_INTERVAL_MS = 60 * 60 * 1000;
 const refreshTimer = setInterval(refreshAllSubscribedFeeds, REFRESH_INTERVAL_MS);
 if (refreshTimer.unref) refreshTimer.unref();
+
+resumeProcessing(db);
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`[AntennaPodder] Companion server listening on http://0.0.0.0:${PORT}`);

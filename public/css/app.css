@@ -2272,3 +2272,58 @@ video:-webkit-full-screen {
   background-color: rgba(255, 255, 255, 0.2);
   color: #fff;
 }
+
+/* Bookmarks */
+.bookmarks-header-actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.bookmark-note {
+  font-size: 0.875rem;
+  color: var(--theme-text);
+  margin-top: 0.15rem;
+  white-space: pre-wrap;
+}
+
+.bookmark-transcript {
+  font-size: 0.825rem;
+  color: var(--theme-muted);
+  margin-top: 0.25rem;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  cursor: pointer;
+}
+
+.bookmark-transcript.expanded {
+  -webkit-line-clamp: unset;
+  display: block;
+}
+
+.bookmark-position {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.bookmark-status {
+  font-size: 0.7rem;
+  padding: 0.05rem 0.4rem;
+  border-radius: 999px;
+  background-color: var(--ctp-surface1);
+  color: var(--theme-muted);
+}
+
+.bookmark-status-error {
+  background-color: var(--ctp-red);
+  color: var(--ctp-base);
+  cursor: help;
+}
+
+.bookmark-item .episode-actions a.btn-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}

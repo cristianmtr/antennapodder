@@ -155,6 +155,12 @@ AntennaPodder supports two setup methods in AntennaPod:
 | `ANTENNAPODDER_PASS` | `admin` | Initial admin password created on first launch |
 | `PUID` | `1000` | User ID for file ownership inside Docker container |
 | `PGID` | `1000` | Group ID for file ownership inside Docker container |
+| `OPENAI_API_KEY` | (empty) | Transcribes bookmark clips with OpenAI (`gpt-transcribe`) |
+| `OPENAI_TRANSCRIBE_MODEL` | `gpt-transcribe` | Transcription model |
+| `KARAKEEP_URL` | (empty) | Karakeep server; transcribed bookmarks are saved there as text bookmarks |
+| `KARAKEEP_API_KEY` | (empty) | Karakeep API key |
+| `BOOKMARK_CLIP_BEFORE_SECS` | `30` | Seconds of audio before a web bookmark in its clip |
+| `BOOKMARK_CLIP_AFTER_SECS` | `30` | Seconds of audio after a web bookmark in its clip |
 
 Password and seek skip duration settings can also be modified in the Web UI Settings panel.
 
@@ -205,3 +211,16 @@ Both routes accept the same authentication as the gPodder and Nextcloud routes. 
 ## Episode search (fork addition)
 
 The Search view searches the titles and descriptions of all episodes of your subscriptions, and lists matching podcasts. It uses the rules of the AntennaPod app: every word must match, and a query fully in double quotes is one exact phrase. The Titles and Descriptions buttons choose the fields. The route is `GET /api/search/library?q=...&titles=1&descriptions=1&offset=0`.
+
+## Bookmarks (fork addition)
+
+The bookmark button in the player saves the current position with a note. The server cuts a clip around it with ffmpeg (from the episode URL), transcribes the clip with OpenAI and saves note and transcript to Karakeep, when the keys above are set. The Bookmarks view plays a clip, plays the episode from the bookmark, edits the note, retries OpenAI and Karakeep, opens the Karakeep entry, deletes bookmarks and exports a ZIP (`bookmarks.csv` + `clips/`, the same layout as the app).
+
+Bookmarks sync with the AntennaPod fork:
+
+- `GET /api/antennapodder/bookmarks.json?since=<ms>`: bookmarks changed since that time, deleted ones with `deleted: true`.
+- `PUT /api/antennapodder/bookmarks.json` with `{ bookmarks: [...], deleted: [uid] }`: the phone sends all its bookmarks and the ones it deleted. The answer has `missing_clips` (clips the phone should upload), `missing_on_phone` (bookmarks the phone does not have) and `deleted_on_server` (bookmarks the phone should delete). A bookmark that the phone does not send is never deleted, so restoring an old phone backup cannot delete bookmarks.
+- `GET`/`PUT /api/antennapodder/bookmark-clip?uid=<uid>`: download or upload a clip (`{ ext, data }` with base64 data).
+
+Clips are stored in `DATA_DIR/bookmarks/`.
+
