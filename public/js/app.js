@@ -264,6 +264,8 @@
     // Episode Details Modal
     modalEpisodeDetails: document.getElementById('modal-episode-details'),
     btnCloseEpisodeDetails: document.getElementById('btn-close-episode-details'),
+    btnEpisodeDetailPlayed: document.getElementById('btn-episode-detail-played'),
+    btnEpisodeDetailPlayedText: document.getElementById('btn-episode-detail-played-text'),
     episodeDetailArt: document.getElementById('episode-detail-art'),
     episodeDetailNumberBadge: document.getElementById('episode-detail-number-badge'),
     episodeDetailPodcast: document.getElementById('episode-detail-podcast'),
@@ -1408,16 +1410,25 @@
     try {
       const res = await fetch(`/api/episodes/${episodeId}/toggle-played`, { method: 'POST' });
       const data = await res.json();
-      if (data.success && state.currentPodcast) {
-        // Refresh local state
-        const ep = state.currentEpisodes.find(e => e.id === episodeId);
+      if (data.success) {
+        const ep = state.currentPodcast ? state.currentEpisodes.find(e => e.id === episodeId) : null;
         if (ep) {
           ep.is_played = data.state.is_played;
           ep.position = data.state.position;
         }
-        renderEpisodesList();
+        if (state.currentPodcast && el.viewPodcast.classList.contains('active')) renderEpisodesList();
         loadInProgressEpisodes();
+        const searchEp = state.search.episodes.find(e => e.id === episodeId);
+        if (searchEp) {
+          searchEp.is_played = data.state.is_played;
+          searchEp.position = data.state.position;
+        }
+        await loadQueue(false);
+        if (el.viewQueue.classList.contains('active')) renderQueue();
+        if (el.viewInbox.classList.contains('active')) loadInbox();
+        if (el.viewSearch.classList.contains('active')) renderSearchResults();
         showToast(data.state.is_played ? 'Marked as played (synced)' : 'Marked as unplayed (synced)');
+        return data.state;
       }
     } catch (e) {
       showToast('Error: ' + e.message, true);
@@ -1586,6 +1597,7 @@
     }
 
     updateEpisodeDetailPlayBtn(ep);
+    el.btnEpisodeDetailPlayedText.textContent = ep.is_played ? 'Mark as Unplayed' : 'Mark as Played';
 
     if (el.episodeDetailNotes) {
       el.episodeDetailNotes.innerHTML = formatShowNotes(ep.description);
@@ -3221,6 +3233,15 @@
   el.btnCloseAdd.addEventListener('click', () => el.modalAddPodcast.classList.remove('active'));
 
   // Episode Details Modal Listeners
+  el.btnEpisodeDetailPlayed.addEventListener('click', async () => {
+    const ep = state.selectedDetailEpisode;
+    if (!ep) return;
+    const result = await togglePlayedStatus(ep.id);
+    if (!result) return;
+    ep.is_played = result.is_played;
+    ep.position = result.position;
+    el.btnEpisodeDetailPlayedText.textContent = ep.is_played ? 'Mark as Unplayed' : 'Mark as Played';
+  });
   if (el.btnCloseEpisodeDetails) {
     el.btnCloseEpisodeDetails.addEventListener('click', () => {
       if (el.modalEpisodeDetails) el.modalEpisodeDetails.classList.remove('active');
@@ -3654,6 +3675,7 @@
           ${progressPercent > 0 ? `<div class="episode-progress-bar"><div class="episode-progress-fill" style="width: ${progressPercent}%;"></div></div>` : ''}
         </div>
         <div class="episode-actions">
+          <button class="btn-icon btn-mark-played" title="Mark as played"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg></button>
           <button class="btn-icon btn-queue-top" title="Move to top" ${index === 0 ? 'disabled' : ''}>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 11 12 6 7 11"></polyline><polyline points="17 18 12 13 7 18"></polyline></svg>
           </button>
@@ -3678,6 +3700,7 @@
         }
       });
       bindShowNotesOpener(item.querySelector('.episode-desc-snippet'), ep, queuePodcastOf(ep), state.queue);
+      item.querySelector('.btn-mark-played').addEventListener('click', () => togglePlayedStatus(ep.id));
       item.querySelector('.btn-queue-top').addEventListener('click', () => queueAction('move', ep.id, { toIndex: 0 }));
       item.querySelector('.btn-queue-up').addEventListener('click', () => queueAction('move', ep.id, { toIndex: index - 1 }));
       item.querySelector('.btn-queue-down').addEventListener('click', () => queueAction('move', ep.id, { toIndex: index + 1 }));
@@ -3780,6 +3803,7 @@
           ${(ep.podcast_tags || []).length ? `<div class="podcast-card-tags">${ep.podcast_tags.map(t => `<span class="tag-pill">${escapeHtml(t)}</span>`).join('')}</div>` : ''}
         </div>
         <div class="episode-actions">
+          <button class="btn-icon btn-mark-played" title="Mark as played"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg></button>
           <button class="btn-icon btn-inbox-queue" title="Add to queue">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line><line x1="8" y1="18" x2="14" y2="18"></line><line x1="18" y1="15" x2="18" y2="21"></line><line x1="15" y1="18" x2="21" y2="18"></line></svg>
           </button>
@@ -3798,6 +3822,7 @@
         renderInbox();
       });
       bindShowNotesOpener(item.querySelector('.episode-desc-snippet'), ep, queuePodcastOf(ep), state.inbox);
+      item.querySelector('.btn-mark-played').addEventListener('click', () => togglePlayedStatus(ep.id));
       item.querySelector('.btn-inbox-queue').addEventListener('click', () => queueAction('add', ep.id));
       item.querySelector('.btn-inbox-remove').addEventListener('click', () => removeFromInbox([ep.id]));
       el.inboxList.appendChild(item);
@@ -4190,6 +4215,7 @@
           <button class="btn-icon btn-episode-info" title="Episode Info">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
           </button>
+          <button class="btn-icon btn-mark-played" title="${ep.is_played ? 'Mark as unplayed' : 'Mark as played'}">${ep.is_played ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path></svg>' : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>'}</button>
           <button class="btn-icon btn-search-queue" title="${inQueue ? 'Remove from queue' : 'Add to queue'}">
             ${inQueue
               ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>'
@@ -4208,6 +4234,7 @@
       });
       item.querySelector('.btn-episode-info').addEventListener('click', () => showEpisodeDetailsModal(ep, queuePodcastOf(ep), episodes));
       bindShowNotesOpener(item.querySelector('.episode-desc-snippet'), ep, queuePodcastOf(ep), episodes);
+      item.querySelector('.btn-mark-played').addEventListener('click', () => togglePlayedStatus(ep.id));
       item.querySelector('.btn-search-queue').addEventListener('click', () => queueAction(inQueue ? 'remove' : 'add', ep.id));
       el.searchResults.appendChild(item);
     });

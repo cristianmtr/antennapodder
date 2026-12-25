@@ -613,6 +613,8 @@ export async function handleWebRoutes(db, req, res, pathname, query, body) {
     if (result.is_played) {
       const ep = getEpisodeById(db, episodeId, authUser.id);
       if (ep) removePlayedFromQueue(db, authUser.id, ep.enclosure_url, ep.guid);
+      const inInbox = getInboxEpisodes(db, authUser.id).episodes.some(e => e.id === episodeId);
+      if (inInbox) dismissInboxEpisodes(db, authUser.id, [episodeId]);
     }
     sendJson(200, { success: true, state: result });
     return true;
